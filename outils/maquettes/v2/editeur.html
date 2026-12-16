@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · Éditeur</title>
+<link rel="stylesheet" href="clippy.css">
+<style>
+.player{grid-template-columns:minmax(0,1fr) 280px}
+.side .sg{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--panel);border:1px solid var(--line);border-radius:4px}
+.side .sg button{padding:0 6px}
+.side h4{margin-top:8px}
+.seln{position:absolute;top:20px;bottom:0;border:2px solid var(--ink);background:#ecebe82a}
+.seln::before,.seln::after{content:"";position:absolute;top:30%;bottom:30%;width:6px;background:var(--ink);border-radius:2px}
+.seln::before{left:-4px}.seln::after{right:-4px}
+.segk{position:absolute;top:20px;bottom:0;background:#ecebe814;border-top:3px solid #8d8b87}
+</style></head><body class="replie">
+<header>
+  <button class="flat" id="toggle" title="Afficher ou masquer les clips (Ctrl+B)"><i class="ico">&#xE700;</i></button>
+  <b>Clippy</b>
+  <nav><a>Sessions</a><a class="on">Clips</a><a>Réglages</a></nav>
+  <div class="grow"></div>
+  <div class="rec"><i></i><span>vodka</span><span class="mono">1:12:34</span>1,9 Go</div>
+  <button>Arrêter</button>
+</header>
+<div class="wrap">
+  <aside class="list">
+    <h3>Ce soir</h3>
+    <div class="s on"><img src="../../apercu/out/t10.jpg" alt=""><div><div class="t">Le saut du toit</div><div class="m">0:34 · 22:00</div></div></div>
+    <div class="s"><img src="../../apercu/out/t20.jpg" alt=""><div><div class="t">Course poursuite</div><div class="m">0:41 · 21:35</div></div></div>
+  </aside>
+  <main>
+    <div class="ttl"><button class="flat" title="Retour aux clips (Échap)"><i class="ico">&#xE72B;</i></button><h1>Le saut du toit</h1><span class="m">vodka · ce soir 22:00 · 48 Mo</span><span class="grow"></span><button class="flat">Renommer</button><button class="flat">Dossier</button><button class="del">Supprimer</button></div>
+    <div class="player">
+      <div class="pcol">
+        <div class="vid"><img src="../../apercu/out/t10.jpg" alt=""><div style="position:absolute;left:41%;top:4%;width:18.5%;bottom:4%;border:2px solid #fff;box-shadow:0 0 0 999px #0009"></div></div>
+        <div class="ctl">
+          <button title="Reculer de 10 s (J)">−10 s</button><button title="Reculer de 5 s (←)">−5 s</button><button class="pri" title="Lecture (Espace)" style="width:44px">▶</button><button title="Avancer de 5 s (→)">+5 s</button><button title="Avancer de 10 s (L)">+10 s</button>
+          <span class="mono" style="margin-left:8px">0:12.4 <span style="color:var(--ink2)">/ 0:34.0</span></span>
+          <span class="grow"></span>
+          <button title="Image précédente (,)">‹</button><button title="Image suivante (.)">›</button>
+          <button title="Début ici (I)">[ Début</button><button title="Fin ici (O)">Fin ]</button>
+          <button>1×</button>
+        </div>
+      </div>
+      <div class="side">
+        <h4>Découpe</h4>
+        <div class="row"><span>Début</span><span class="mono">0:06.2</span></div>
+        <div class="row"><span>Fin</span><span class="mono">0:26.8</span></div>
+        <div class="row"><span>Durée</span><span class="mono">0:20.6</span></div>
+        <h4>Segments</h4>
+        <div class="sg"><span class="mono">0:02.0 → 0:04.5</span><button class="flat" title="Retirer">✕</button></div>
+        <div class="sg"><span class="mono">0:06.2 → 0:26.8</span><button class="flat" title="Retirer">✕</button></div>
+        <label><input type="checkbox" checked> Fusionner en un clip</label>
+        <h4>Cadre</h4>
+        <div class="seg"><a>16:9</a><a class="on">9:16</a><a>1:1</a><a>Libre</a></div>
+        <h4>Format</h4>
+        <div class="seg"><a title="Sans réencodage : instantané, coupe sur l'image clé, pas de recadrage">Rapide</a><a class="on" title="H.264 : lisible partout (Discord, téléphones)">Compatible</a><a title="AV1 : fichier le plus petit, encodage plus long">Léger</a></div>
+        <div class="acts"><button class="pri">Créer le clip</button></div>
+      </div>
+    </div>
+    <div class="tracks">
+      <div class="h"><button title="Repère précédent (P)">◀</button><span>2 repères</span><button title="Repère suivant (N)">▶</button></div>
+      <div class="tl">
+        <div class="ruler mono"><span>0:00</span><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span><span>0:25</span><span>0:30</span><span>0:34</span></div>
+        <div class="lane"><div style="background-image:url(../../apercu/out/t10.jpg)"></div><div style="background-image:url(../../apercu/out/t10.jpg)"></div><div style="background-image:url(../../apercu/out/t40.jpg)"></div><div style="background-image:url(../../apercu/out/t40.jpg)"></div><div style="background-image:url(../../apercu/out/t50.jpg)"></div><div style="background-image:url(../../apercu/out/t50.jpg)"></div><div style="background-image:url(../../apercu/out/t20.jpg)"></div><div style="background-image:url(../../apercu/out/t20.jpg)"></div></div>
+        <div class="segk" style="left:5.9%;width:7.4%"></div>
+        <div class="mk" style="left:8.8%"></div><div class="mk" style="left:26.5%"></div>
+        <div class="seln" style="left:18.2%;width:60.6%"></div>
+        <div class="ph" style="left:36.5%"></div>
+      </div>
+      <div class="v"></div>
+      <label class="n"><input type="checkbox" checked> vodka <small>jeu</small></label><div class="a" data-act="30 5 4"></div><input class="v" type="range" value="100">
+      <label class="n"><input type="checkbox" checked> Discord</label><div class="a" data-act="12 4 9"></div><input class="v" type="range" value="70">
+      <label class="n"><input type="checkbox"> Micro</label><div class="a" data-act="6 3 13"></div><input class="v" type="range" value="100">
+      <label class="n"><input type="checkbox"> Sons Windows</label><div class="a" data-act="1 .8 6"></div><input class="v" type="range" value="100">
+    </div>
+  </main>
+</div>
+<script src="commun.js"></script>
+</body></html>

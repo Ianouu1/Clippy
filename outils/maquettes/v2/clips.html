@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · Clips</title>
+<link rel="stylesheet" href="clippy.css">
+<style>
+.selbar{display:none}
+body.sel .selbar{display:flex}
+body.sel .c .im::after{content:"";position:absolute;top:6px;left:6px;width:16px;height:16px;border:1.5px solid #fff;border-radius:3px;background:#0006}
+body.sel .c.pick .im{outline:2px solid var(--ink);outline-offset:2px}
+body.sel .c.pick .im::after{background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23111' stroke-width='2'/%3E%3C/svg%3E") center/12px no-repeat}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top input{width:240px}
+.c .nmk{position:absolute;left:5px;bottom:5px;background:var(--mk);color:#111;font-size:11px;font-weight:600;padding:0 5px;border-radius:2px}
+</style></head><body>
+<header>
+  <button class="flat" id="toggle" title="Afficher ou masquer les filtres (Ctrl+B)"><i class="ico">&#xE700;</i></button>
+  <b>Clippy</b>
+  <nav><a>Sessions</a><a class="on">Clips</a><a>Réglages</a></nav>
+  <div class="grow"></div>
+  <div class="rec"><i></i><span>vodka</span><span class="mono">1:12:34</span>1,9 Go</div>
+  <button>Arrêter</button>
+</header>
+<div class="wrap">
+  <aside class="list">
+    <h3>Jeux</h3>
+    <div class="f on"><span>Tous</span><span>7</span></div>
+    <div class="f"><span>vodka</span><span>5</span></div>
+    <div class="f"><span>Valorant</span><span>2</span></div>
+    <h3>Trier par</h3>
+    <div class="f on"><span>Date</span></div>
+    <div class="f"><span>Taille</span></div>
+    <div class="f"><span>Durée</span></div>
+    <h3>Disque</h3>
+    <div class="f"><span>Clips</span><span>296 Mo</span></div>
+    <div class="f"><span>Sessions</span><span>41,3 Go</span></div>
+    <div class="f"><span>Limite</span><span>150 Go</span></div>
+  </aside>
+  <main>
+    <div class="ttl"><h1>Clips</h1><span class="m">7 · 296 Mo</span></div>
+    <div class="top"><input type="text" placeholder="Rechercher"><span class="grow"></span><button>Sélectionner</button></div>
+    <div class="selbar"><b>2 clips · 141 Mo</b><span class="grow"></span><button>Fusionner</button><button>Exporter</button><button class="flat">Annuler</button><button class="del">Supprimer</button></div>
+    <h4>Ce soir</h4>
+    <div class="grid">
+      <div class="c pick"><div class="im"><img src="../../apercu/out/t10.jpg" alt=""><span class="nmk">2</span><span class="d">0:34</span></div><b>Le saut du toit</b><span class="m">vodka · 22:00 · 48 Mo</span></div>
+      <div class="c"><div class="im"><img src="../../apercu/out/t20.jpg" alt=""><span class="d">0:41</span></div><b>Course poursuite</b><span class="m">vodka · 21:35 · 61 Mo</span></div>
+      <div class="c"><div class="im"><img src="../../apercu/out/t30.jpg" alt=""><span class="d">0:30</span></div><b>Clip 19-12</b><span class="m">vodka · 21:12 · 39 Mo</span></div>
+    </div>
+    <h4>Hier</h4>
+    <div class="grid">
+      <div class="c pick"><div class="im"><img src="../../apercu/out/t40.jpg" alt=""><span class="nmk">1</span><span class="d">0:58</span></div><b>Braquage raté</b><span class="m">vodka · 23:10 · 93 Mo</span></div>
+      <div class="c"><div class="im"><img src="../../apercu/out/t50.jpg" alt=""><span class="d">0:22</span></div><b>Drift</b><span class="m">vodka · 21:48 · 30 Mo</span></div>
+    </div>
+    <h4>Samedi 13</h4>
+    <div class="grid">
+      <div class="c"><div class="im"><img src="../../apercu/out/t2.jpg" alt=""><span class="d">0:26</span></div><b>Ace</b><span class="m">Valorant · 19:30 · 33 Mo</span></div>
+      <div class="c"><div class="im"><img src="../../apercu/out/t30.jpg" alt=""><span class="nmk">1</span><span class="d">0:18</span></div><b>Clutch 1v3</b><span class="m">Valorant · 19:02 · 20 Mo</span></div>
+    </div>
+  </main>
+</div>
+<script src="commun.js"></script>
+</body></html>

@@ -3,3 +3,4 @@ src-tauri/gen/
 dist/
 outils/apercu/out/
 outils/maquettes/png/
+outils/maquettes/v2/png/

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · Réglages</title>
+<link rel="stylesheet" href="clippy.css">
+<style>
+:root{--side:220px}
+main{max-width:980px}
+section{display:flex;flex-direction:column}
+section h2{font-size:15px;font-weight:700;padding:18px 0 8px;border-bottom:1px solid var(--line)}
+.r{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.r>span{color:var(--ink2)}
+.r .x{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.key{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;background:var(--raise);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:3px 9px;min-width:70px;text-align:center}
+.key.empty{color:var(--ink2);font-family:inherit}
+input[type=range]{width:260px;accent-color:var(--ink)}
+.apps{display:grid;grid-template-columns:200px 150px minmax(0,1fr);gap:0 16px;align-items:center}
+.apps>*{padding:8px 0;border-bottom:1px solid var(--line)}
+.apps .h{color:var(--ink2);font-size:12px;font-weight:600}
+.apps small{color:var(--ink2)}
+.apps .seg{border-radius:4px;padding:0;margin:4px 0;justify-self:start}
+body:not(.audio) .p2{display:none}
+body.audio .p1{display:none}
+</style></head><body>
+<header>
+  <button class="flat" id="toggle" title="Afficher ou masquer les rubriques (Ctrl+B)"><i class="ico">&#xE700;</i></button>
+  <b>Clippy</b>
+  <nav><a>Sessions</a><a>Clips</a><a class="on">Réglages</a></nav>
+  <div class="grow"></div>
+  <div class="rec"><i></i><span>vodka</span><span class="mono">1:12:34</span>1,9 Go</div>
+  <button>Arrêter</button>
+</header>
+<div class="wrap">
+  <aside class="list">
+    <h3>Réglages</h3>
+    <div class="f p1-on">Enregistrement</div>
+    <div class="f">Raccourcis</div>
+    <div class="f">Clips instantanés</div>
+    <div class="f">Audio</div>
+    <div class="f">Détection des jeux</div>
+    <div class="f">Stockage</div>
+    <div class="f">Système</div>
+  </aside>
+  <main>
+    <section class="p1">
+      <h2>Enregistrement</h2>
+      <div class="r"><span>Images par seconde</span><div class="x"><div class="seg"><a>30</a><a class="on">60</a><a>120</a><a>144</a></div></div></div>
+      <div class="r"><span>Qualité</span><div class="x"><input type="range" value="60"><span class="mono">CQ 34</span><span style="color:var(--ink2)">≈ 1,6 Go / heure</span></div></div>
+      <div class="r"><span>Encodeur</span><div class="x"><select><option>AV1 NVENC (carte graphique)</option></select></div></div>
+    </section>
+    <section class="p1">
+      <h2>Raccourcis</h2>
+      <div class="r"><span>Repère</span><div class="x"><span class="key">F8</span><button class="flat" title="Désactiver">✕</button></div></div>
+      <div class="r"><span>Clip instantané</span><div class="x"><span class="key">Alt+F8</span><button class="flat" title="Désactiver">✕</button></div></div>
+      <div class="r"><span>Fin du clip</span><div class="x"><span class="key empty" title="Vide : la touche de clip sert aussi à finir">même touche</span></div></div>
+      <div class="r"><span>Démarrer / arrêter</span><div class="x"><span class="key">Alt+F9</span><button class="flat" title="Désactiver">✕</button></div></div>
+    </section>
+    <section class="p1">
+      <h2>Clips instantanés</h2>
+      <div class="r"><span>Un appui garde</span><div class="x"><input type="number" value="30" style="width:70px"> s avant <input type="number" value="5" style="width:70px"> s après</div></div>
+      <div class="r"><span>Mode</span><div class="x"><div class="seg"><a class="on">1 appui</a><a title="1er appui : début, 2e appui : fin">2 appuis</a></div></div></div>
+    </section>
+    <section class="p2">
+      <h2>Audio</h2>
+      <div class="r"><span>Micro</span><div class="x"><select><option>Micro (HyperX QuadCast)</option></select></div></div>
+      <div class="r"><span>Une piste par application</span><div class="x"><label><input type="checkbox" checked> Activé</label></div></div>
+      <div class="apps">
+        <span class="h">Application</span><span class="h">Entendue</span><span class="h">Enregistrement</span>
+        <span>vodka <small>jeu</small></span><span class="mono">maintenant</span><div class="seg"><a class="on">Piste séparée</a><a>Avec le reste</a><a>Jamais</a></div>
+        <span>Discord</span><span class="mono">maintenant</span><div class="seg"><a class="on">Piste séparée</a><a>Avec le reste</a><a>Jamais</a></div>
+        <span>Chrome</span><span class="mono">21:40</span><div class="seg"><a class="on">Piste séparée</a><a>Avec le reste</a><a>Jamais</a></div>
+        <span>Spotify</span><span class="mono">21:12</span><div class="seg"><a>Piste séparée</a><a>Avec le reste</a><a class="on">Jamais</a></div>
+        <span>Sons Windows</span><span class="mono">22:03</span><div class="seg"><a class="on">Piste séparée</a><a>Avec le reste</a><a>Jamais</a></div>
+        <span>Steam</span><span class="mono">hier</span><div class="seg"><a>Piste séparée</a><a class="on">Avec le reste</a><a>Jamais</a></div>
+        <span>Nouvelle appli</span><span></span><div class="seg"><a class="on">Piste séparée</a><a>Avec le reste</a><a>Jamais</a></div>
+      </div>
+    </section>
+    <section class="p2">
+      <h2>Stockage</h2>
+      <div class="r"><span>Dossier</span><div class="x"><input type="text" value="C:\Videos\Clippy" style="width:320px"><button>Ouvrir</button></div></div>
+      <div class="r"><span>Sessions</span><div class="x">supprimer les plus anciennes au-delà de <input type="number" value="150" style="width:80px"> Go</div></div>
+      <div class="r"><span>Occupé</span><div class="x"><span class="mono">41,3 Go</span><span style="color:var(--ink2)">sessions 41 Go · clips 296 Mo</span></div></div>
+    </section>
+  </main>
+</div>
+<script src="commun.js"></script>
+<script>document.querySelectorAll('aside .f')[document.body.classList.contains('audio') ? 3 : 0].classList.add('on')</script>
+</body></html>
