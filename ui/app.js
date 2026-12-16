@@ -3,7 +3,7 @@ const { invoke, convertFileSrc } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = s => document.querySelector(s);
 
-const S = { sessions: [], clips: [], list: 'clips', view: 'clips', q: '', cfg: null };
+const S = { sessions: [], clips: [], list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1 };
 
 /* ---------- helpers ---------- */
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -50,6 +50,7 @@ function show(view) {
   if (S.view === 'editor' && view !== 'editor') closeEditor();
   S.view = view;
   const isList = view === 'clips' || view === 'sessions';
+  if (isList && S.list !== view) clearSel();
   if (isList) S.list = view;
   $('#list').hidden = !isList;
   $('#editor').hidden = view !== 'editor';
@@ -63,29 +64,103 @@ function show(view) {
 /* ---------- lists ---------- */
 const grid = $('#grid');
 
-const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}" data-i="${i}">
+// Edge print, as on a film rebate: game and length, the real info of the frame.
+const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
+<div class="edge"><span>${esc(m.game || '—')}</span><span>${m.recording ? '● REC' : m.duration ? fmtDur(m.duration) : ''}</span></div>
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
-<span class="badge dur">${m.recording ? 'En cours…' : m.duration ? fmtDur(m.duration) : ''}</span>
 ${m.markers?.length ? `<span class="badge mk">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
-<div class="sub">${esc(m.game || '—')} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
-${m.recording ? '' : '<div class="acts"><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>'}
+<div class="sub">${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
+${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
+<div class="acts"><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
 </article>`;
+
+const DAY = 86400000;
+const dayLabel = t => {
+  const d = new Date(t * 1000), today = new Date().setHours(0, 0, 0, 0), k = d.setHours(0, 0, 0, 0);
+  if (k === today) return "Aujourd'hui";
+  if (k === today - DAY) return 'Hier';
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+};
 
 function renderList() {
   const kind = S.list, items = S[kind], q = S.q.toLowerCase();
   $('#list-title').textContent = kind === 'clips' ? 'Clips' : 'Sessions';
   const n = items.length, total = items.reduce((a, m) => a + m.size, 0);
   $('#list-info').textContent = `${n} ${kind === 'clips' ? 'clip' : 'session'}${n > 1 ? 's' : ''} · ${fmtSize(total)}`;
-  let html = '';
+  let html = '', day = '';
+  S.vis = [];
   items.forEach((m, i) => {
-    if (!q || m.name.toLowerCase().includes(q) || (m.game || '').toLowerCase().includes(q)) html += card(m, i);
+    if (q && !m.name.toLowerCase().includes(q) && !(m.game || '').toLowerCase().includes(q)) return;
+    const d = dayLabel(m.modified);
+    if (d !== day) { day = d; html += `<h4 class="day" data-day="${esc(d)}" title="Sélectionner la journée">${esc(d)}</h4>`; }
+    S.vis.push(i);
+    html += card(m, i);
   });
+  // Drop selected items that vanished (deleted elsewhere, renamed).
+  const paths = new Set(items.map(m => m.path));
+  for (const p of S.sel) if (!paths.has(p)) S.sel.delete(p);
   const empty = q ? 'Aucun résultat.' : kind === 'clips'
     ? `Aucun clip pour l'instant. ${S.cfg?.markerHotkey ? `Appuie sur ${esc(S.cfg.markerHotkey)} en jeu pour poser un repère, puis découpe-le depuis Sessions.` : ''}`
     : 'Aucune session enregistrée.';
   grid.innerHTML = html || `<div class="empty">${empty}</div>`;
+  drawSelBar();
 }
+
+/* ---------- selection (Ctrl/Maj+clic, mode Sélectionner, Ctrl+A, Suppr, Échap) ---------- */
+function drawSelBar() {
+  const items = S[S.list], k = S.sel.size;
+  grid.classList.toggle('picking', S.selMode || k > 0);
+  $('#sel-mode').classList.toggle('on', S.selMode);
+  $('#selbar').hidden = !S.selMode && !k;
+  const size = items.reduce((a, m) => a + (S.sel.has(m.path) ? m.size : 0), 0);
+  $('#sel-n').textContent = k ? `${k} sélectionné${k > 1 ? 's' : ''} · ${fmtSize(size)}` : 'Clique sur les éléments à sélectionner';
+  $('#sel-del').disabled = !k;
+  for (const el of grid.querySelectorAll('.card')) {
+    const on = S.sel.has(items[el.dataset.i]?.path);
+    el.classList.toggle('picked', on);
+    el.querySelector('.pick')?.setAttribute('aria-pressed', on);
+  }
+}
+function clearSel() { S.sel.clear(); S.selMode = false; S.anchor = -1; }
+function pick(i, range) {
+  const items = S[S.list];
+  if (range && S.anchor >= 0) {
+    const a = S.vis.indexOf(S.anchor), b = S.vis.indexOf(i);
+    for (const j of S.vis.slice(Math.min(a, b), Math.max(a, b) + 1)) if (!items[j].recording) S.sel.add(items[j].path);
+  } else {
+    const p = items[i].path;
+    if (!S.sel.delete(p)) S.sel.add(p);
+    S.anchor = i;
+  }
+  drawSelBar();
+}
+function selectAll() {
+  for (const i of S.vis) if (!S[S.list][i].recording) S.sel.add(S[S.list][i].path);
+  drawSelBar();
+}
+async function deleteSel() {
+  const list = S[S.list].filter(m => S.sel.has(m.path)), k = list.length;
+  if (!k) return;
+  const size = list.reduce((a, m) => a + m.size, 0);
+  if (!await ask(`Supprimer ${k} élément${k > 1 ? 's' : ''} (${fmtSize(size)}) ? Ils iront dans la corbeille.`)) return;
+  $('#sel-del').disabled = true;
+  let ok = 0;
+  for (const m of list) if (await call('delete_media', { path: m.path }) !== undefined) ok++;
+  clearSel();
+  toast(`${ok} supprimé${ok > 1 ? 's' : ''}`);
+  loadMedia();
+}
+$('#sel-mode').addEventListener('click', () => { S.selMode = !S.selMode; if (!S.selMode) S.sel.clear(); drawSelBar(); });
+$('#sel-all').addEventListener('click', selectAll);
+$('#sel-none').addEventListener('click', () => { clearSel(); drawSelBar(); });
+$('#sel-del').addEventListener('click', deleteSel);
+document.addEventListener('keydown', e => {
+  if (S.view !== S.list || document.querySelector('dialog[open]') || e.target.matches('input, textarea, select')) return;
+  if (e.ctrlKey && e.key.toLowerCase() === 'a') { selectAll(); e.preventDefault(); }
+  else if (e.key === 'Delete' && S.sel.size) deleteSel();
+  else if (e.key === 'Escape' && (S.sel.size || S.selMode)) { clearSel(); drawSelBar(); }
+});
 
 let mediaTimer = 0;
 async function loadMedia() {
@@ -98,11 +173,19 @@ async function loadMedia() {
 const loadMediaSoon = () => { clearTimeout(mediaTimer); mediaTimer = setTimeout(loadMedia, 250); };
 
 grid.addEventListener('click', async e => {
+  const day = e.target.closest('.day');
+  if (day) { // clic sur une date : sélectionne (ou désélectionne) toute la journée
+    const items = S[S.list], ps = S.vis.map(i => items[i]).filter(m => !m.recording && dayLabel(m.modified) === day.dataset.day).map(m => m.path);
+    const all = ps.every(p => S.sel.has(p));
+    for (const p of ps) all ? S.sel.delete(p) : S.sel.add(p);
+    return drawSelBar();
+  }
   const el = e.target.closest('.card');
   if (!el || el.classList.contains('live') || e.target.tagName === 'INPUT') return;
   const m = S[S.list][el.dataset.i];
   const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'reveal') call('reveal', { path: m.path });
+  if (act === 'pick' || e.ctrlKey || e.shiftKey || ((S.selMode || S.sel.size) && !act)) pick(+el.dataset.i, e.shiftKey);
+  else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'rename') rename(el, m);
   else if (act === 'delete') {
     if (!await ask(`Supprimer « ${m.name} » ? Il ira dans la corbeille.`)) return;
@@ -143,8 +226,10 @@ let clock = 0;
 function applyStatus(st) {
   const on = !!st?.recording;
   $('#rec').classList.toggle('on', on);
-  $('#rec-game').textContent = on ? (st.game || 'Enregistrement') + (st.manual ? ' (manuel)' : '') : 'Inactif';
-  $('#rec-btn').textContent = on ? 'Arrêter' : 'Enregistrer';
+  const paused = !on && st?.paused;
+  $('#rec').classList.toggle('paused', !!paused);
+  $('#rec-game').textContent = on ? (st.game || 'Enregistrement') + (st.manual ? ' (manuel)' : '') : paused ? `${st.paused} en pause` : 'En veille · attend un jeu';
+  $('#rec-btn').textContent = on ? 'Arrêter' : paused ? 'Reprendre' : 'Enregistrer';
   clearInterval(clock);
   const t = $('#rec-time');
   if (!on) { t.textContent = ''; return; }

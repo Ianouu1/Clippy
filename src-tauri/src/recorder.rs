@@ -64,8 +64,8 @@ impl Rec {
 pub struct Shared {
     pub cfg: Mutex<Config>,
     pub rec: Mutex<Option<Rec>>,
-    /// Jeu arrêté à la main : on ne le relance pas automatiquement.
-    ignored_pid: Mutex<Option<u32>>,
+    /// Jeu arrêté à la main : on ne le relance pas automatiquement, mais « Reprendre » le relance.
+    ignored: Mutex<Option<win::Foreground>>,
     pub hotkey_thread: AtomicU32,
 }
 
@@ -75,11 +75,13 @@ pub struct Status {
     game: Option<String>,
     since: Option<u64>,
     manual: bool,
+    /// Jeu en pause (arrêté à la main, toujours lancé).
+    paused: Option<String>,
 }
 
 impl Shared {
     pub fn new(cfg: Config) -> Arc<Shared> {
-        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored_pid: Mutex::new(None), hotkey_thread: AtomicU32::new(0) })
+        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), hotkey_thread: AtomicU32::new(0) })
     }
 
     pub fn cfg(&self) -> Config {
@@ -88,8 +90,11 @@ impl Shared {
 
     pub fn status(&self) -> Status {
         match &*self.rec.lock().unwrap() {
-            Some(r) => Status { recording: true, game: Some(r.game.clone()), since: Some(r.since), manual: r.pid.is_none() },
-            None => Status { recording: false, game: None, since: None, manual: false },
+            Some(r) => Status { recording: true, game: Some(r.game.clone()), since: Some(r.since), manual: r.pid.is_none(), paused: None },
+            None => {
+                let paused = self.ignored.lock().unwrap().as_ref().filter(|f| f.pid != std::process::id()).map(|f| game_name(&f.exe));
+                Status { recording: false, game: None, since: None, manual: false, paused }
+            }
         }
     }
 
@@ -166,7 +171,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         return;
     }
     let fg = win::foreground();
-    let ignored = *sh.ignored_pid.lock().unwrap();
+    let ignored = sh.ignored.lock().unwrap().as_ref().map(|f| f.pid);
     match fg.filter(|f| win::is_game(f, &cfg) && Some(f.pid) != ignored) {
         // Deux coups d'œil d'affilée sur le même jeu : évite de démarrer sur un plein écran furtif.
         Some(f) if *candidate == Some(f.pid) => {
@@ -188,7 +193,9 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         None => *candidate = None,
     }
     if ignored.is_some_and(|p| !win::process_alive(p)) {
-        *sh.ignored_pid.lock().unwrap() = None;
+        *sh.ignored.lock().unwrap() = None;
+        // Pas sh.status() : le verrou de rec peut encore être tenu ici (et rec est vide).
+        let _ = app.emit("status", Status { recording: false, game: None, since: None, manual: false, paused: None });
     }
 }
 
@@ -256,13 +263,21 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Status {
     match current {
         Some(rec) => {
             // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
-            *sh.ignored_pid.lock().unwrap() = rec.pid.or_else(|| win::foreground().map(|f| f.pid));
+            *sh.ignored.lock().unwrap() = if rec.pid.is_some() { Some(rec.fg.clone()) } else { win::foreground() };
             let (app, sh) = (app.clone(), sh.clone());
             std::thread::spawn(move || finish(&app, &sh, rec));
         }
         None => {
             let cfg = sh.cfg();
-            if let Some(f) = win::foreground() {
+            // Jeu mis en pause encore lancé : on le reprend (sinon depuis la fenêtre Clippy on capturerait Clippy).
+            let paused = sh.ignored.lock().unwrap().take().filter(|f| f.pid != std::process::id() && win::process_alive(f.pid));
+            if let Some(mut f) = paused {
+                f.monitor = win::window_monitor(f.hwnd).unwrap_or(f.monitor);
+                match start(&cfg, &f, Some(f.pid)) {
+                    Ok(rec) => *sh.rec.lock().unwrap() = Some(rec),
+                    Err(e) => eprintln!("démarrage impossible : {e}"),
+                }
+            } else if let Some(f) = win::foreground() {
                 match start(&cfg, &f, None) {
                     Ok(rec) => *sh.rec.lock().unwrap() = Some(rec),
                     Err(e) => eprintln!("démarrage impossible : {e}"),
@@ -288,11 +303,15 @@ fn ring_dir(session: &Path) -> PathBuf {
     session.parent().unwrap_or(Path::new(".")).join(".clippy").join(ring_name(session))
 }
 
-fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Result<Rec> {
-    let game = match media::clean_name(fg.exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']'], "") {
+fn game_name(exe: &str) -> String {
+    match media::clean_name(exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']'], "") {
         g if g.is_empty() => "Jeu".to_string(),
         g => g,
-    };
+    }
+}
+
+fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Result<Rec> {
+    let game = game_name(&fg.exe);
     let dir = cfg.sessions_dir();
     let file = format!("{game} {}.webm", win::local_stamp());
     let path = dir.join(&file);

@@ -16,7 +16,7 @@
     <button class="nav" data-view="settings"><i>&#xE713;</i>Réglages</button>
   </nav>
   <div class="rec" id="rec">
-    <div class="rec-line"><span class="dot"></span><span id="rec-game">Inactif</span></div>
+    <div class="rec-line"><span class="dot"></span><span id="rec-game">En veille</span></div>
     <div class="rec-time" id="rec-time"></div>
     <button class="btn primary wide" id="rec-btn">Enregistrer</button>
     <div class="hint" id="hint"></div>
@@ -27,9 +27,19 @@
   <section id="list" class="view">
     <header class="top">
       <div><h1 id="list-title">Clips</h1><div class="muted" id="list-info"></div></div>
-      <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher un nom, un jeu…" spellcheck="false"></label>
+      <div class="top-r">
+        <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher un nom, un jeu…" spellcheck="false"></label>
+        <button class="btn" id="sel-mode" title="Sélectionner plusieurs éléments (Ctrl+clic, Maj+clic)">Sélectionner</button>
+      </div>
     </header>
     <div class="grid" id="grid"></div>
+    <div class="selbar" id="selbar" hidden>
+      <span id="sel-n"></span>
+      <span class="grow"></span>
+      <button class="btn" id="sel-all" title="Ctrl+A">Tout sélectionner</button>
+      <button class="btn" id="sel-none" title="Échap">Annuler</button>
+      <button class="btn danger" id="sel-del" title="Suppr">Supprimer</button>
+    </div>
   </section>
 
   <section id="editor" class="view" hidden>
