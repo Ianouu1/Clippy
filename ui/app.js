@@ -66,7 +66,7 @@ const grid = $('#grid');
 const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur">${m.recording ? 'En cours…' : m.duration ? fmtDur(m.duration) : ''}</span>
-${m.markers?.length ? `<span class="badge mk">${m.markers.length} moment${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
+${m.markers?.length ? `<span class="badge mk">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
 <div class="sub">${esc(m.game || '—')} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : '<div class="acts"><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>'}
@@ -82,7 +82,7 @@ function renderList() {
     if (!q || m.name.toLowerCase().includes(q) || (m.game || '').toLowerCase().includes(q)) html += card(m, i);
   });
   const empty = q ? 'Aucun résultat.' : kind === 'clips'
-    ? `Aucun clip pour l'instant. Appuie sur ${esc(S.cfg?.clipHotkey || 'F8')} en jeu pour en créer un.`
+    ? `Aucun clip pour l'instant. ${S.cfg?.markerHotkey ? `Appuie sur ${esc(S.cfg.markerHotkey)} en jeu pour poser un repère, puis découpe-le depuis Sessions.` : ''}`
     : 'Aucune session enregistrée.';
   grid.innerHTML = html || `<div class="empty">${empty}</div>`;
 }
@@ -163,13 +163,19 @@ $('#rec-btn').addEventListener('click', async e => {
 });
 
 const showHint = () => {
-  $('#hint').textContent = S.cfg ? `${S.cfg.clipHotkey} : clip · ${S.cfg.recordHotkey} : enregistrer` : '';
+  const c = S.cfg || {};
+  $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['recordHotkey', 'enregistrer']]
+    .filter(([k]) => c[k]).map(([k, l]) => `${c[k]} : ${l}`).join(' · ');
 };
 
 /* ---------- editor ---------- */
 const V = $('#video'), tl = $('#tl'), stage = $('#stage'), ov = $('#ov'), cropEl = $('#crop');
-const E = { m: null, dur: 0, inT: 0, outT: 0, raf: 0, drag: null, crop: null, ratio: 0, cropOn: false, cd: null };
+const E = {
+  m: null, dur: 0, inT: 0, outT: 0, raf: 0, drag: null, crop: null, ratio: 0, cropOn: false, cd: null,
+  segs: [], trOn: [], aud: [], gen: 0, first: null, cur: -1,
+};
 const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
+const markers = () => E.m?.markers || [];
 
 function openEditor(m) {
   E.m = m;
@@ -177,6 +183,8 @@ function openEditor(m) {
   E.inT = 0;
   E.outT = E.dur;
   E.crop = null;
+  E.segs = [];
+  E.first = m.markers?.length ? m.markers[0] : null;
   $('#ed-title').textContent = m.name;
   $('#ed-sub').textContent = `${m.game || '—'} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}`;
   $('#clip-name').value = '';
@@ -185,15 +193,21 @@ function openEditor(m) {
   V.src = convertFileSrc(m.path);
   drawMarks();
   drawRange();
+  drawSegs();
   drawHead();
+  setupTracks(m);
 }
 
 function closeEditor() {
   E.m = null;
+  E.gen++;
   cancelAnimationFrame(E.raf);
   V.pause();
   V.removeAttribute('src');
   V.load(); // frees the decoder
+  for (const a of E.aud) { a.pause(); a.removeAttribute('src'); a.load(); }
+  E.aud = [];
+  V.muted = false;
 }
 
 $('#ed-back').addEventListener('click', () => show(S.list));
@@ -205,12 +219,56 @@ V.addEventListener('loadedmetadata', () => {
   }
   drawMarks();
   drawRange();
+  drawSegs();
+  if (E.first != null) { jumpMarker(E.first); E.first = null; }
   drawHead();
 });
 V.addEventListener('error', () => { if (E.m) toast('Impossible de lire cette vidéo.', true); });
 
-const loop = () => { drawHead(); E.raf = requestAnimationFrame(loop); };
+/* Per-track preview: once extracted, the video is muted and one <audio> per track (1..n-1) follows it. */
+function setupTracks(m) {
+  const tr = m.tracks || [], on = tr.length > 1;
+  E.trOn = tr.map(() => true);
+  $('#tr-h').hidden = $('#tracks').hidden = !on;
+  $('#tracks').innerHTML = on ? tr.slice(1).map((l, k) => `<button class="chip on" data-i="${k + 1}">${esc(l)}</button>`).join('') : '';
+  if (!on) return;
+  const gen = E.gen;
+  call('audio_tracks', { path: m.path }).then(list => {
+    if (gen !== E.gen || E.m !== m || !list || list.length < 2) return;
+    E.aud = list.slice(1).map((t, k) => {
+      const a = new Audio(convertFileSrc(t.path));
+      a.preload = 'auto';
+      a.muted = !E.trOn[k + 1];
+      a.volume = V.volume;
+      a.playbackRate = V.playbackRate;
+      a.currentTime = V.currentTime;
+      if (!V.paused) a.play().catch(() => {});
+      return a;
+    });
+    V.muted = true;
+  });
+}
+$('#tracks').addEventListener('click', e => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  const i = +b.dataset.i, on = E.trOn[i] = !E.trOn[i];
+  b.classList.toggle('on', on);
+  if (E.aud[i - 1]) E.aud[i - 1].muted = !on;
+});
+const eachA = f => { for (const a of E.aud) f(a); };
+V.addEventListener('seeking', () => eachA(a => { a.currentTime = V.currentTime; }));
+V.addEventListener('ratechange', () => eachA(a => { a.playbackRate = V.playbackRate; }));
+V.addEventListener('volumechange', () => eachA(a => { a.volume = V.volume; }));
+V.addEventListener('play', () => eachA(a => a.play().catch(() => {})));
+for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => eachA(a => a.pause()));
+
+const loop = () => {
+  drawHead();
+  eachA(a => { if (!a.seeking && Math.abs(a.currentTime - V.currentTime) > 0.12) a.currentTime = V.currentTime; });
+  E.raf = requestAnimationFrame(loop);
+};
 const togglePlay = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
+const seek = t => { V.currentTime = clamp(t, 0, E.dur); };
 V.addEventListener('play', () => { $('#play i').textContent = ''; cancelAnimationFrame(E.raf); loop(); });
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { $('#play i').textContent = ''; cancelAnimationFrame(E.raf); drawHead(); });
 V.addEventListener('seeked', () => { if (V.paused) drawHead(); });
@@ -223,6 +281,15 @@ const ph = $('#tl-ph'), timeEl = $('#time');
 function drawHead() {
   ph.style.left = pct(V.currentTime);
   timeEl.textContent = `${fmtT(V.currentTime)} / ${fmtT(E.dur)}`;
+  // Current marker = last one at or before the playhead (jumps land 2 s before it).
+  const ms = markers(), t = V.currentTime + 2.5;
+  let i = ms.length - 1;
+  while (i >= 0 && ms[i] > t) i--;
+  if (i === E.cur) return;
+  E.cur = i;
+  const rows = $('#mk-list').children;
+  for (const r of rows) r.classList.toggle('on', +r.dataset.i === i);
+  rows[i]?.scrollIntoView({ block: 'nearest' });
 }
 
 function drawRange() {
@@ -237,14 +304,18 @@ function drawRange() {
 }
 
 function drawMarks() {
-  const box = $('#tl-marks');
+  const box = $('#tl-marks'), ms = markers();
   box.replaceChildren();
+  $('#mk-n').textContent = ms.length ? `(${ms.length})` : '';
+  $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span>Repère ${i + 1} · ${fmtDur(t)}</span><button class="x" title="Supprimer">✕</button></div>`).join('')
+    || '<div class="muted small">Aucun repère. M pour en poser un.</div>';
+  E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
-  for (const t of E.m?.markers || []) {
+  for (const t of ms) {
     const b = document.createElement('button');
     b.className = 'mk';
     b.dataset.t = t;
-    b.title = `Moment à ${fmtDur(t)}`;
+    b.title = `Repère à ${fmtDur(t)}`;
     b.style.left = pct(t); // CSSOM, allowed by the strict CSP (inline style attributes are not)
     box.append(b);
   }
@@ -253,9 +324,72 @@ function drawMarks() {
 function jumpMarker(t) {
   E.inT = Math.max(0, t - (S.cfg?.clipBefore ?? 30));
   E.outT = Math.min(E.dur, t + (S.cfg?.clipAfter ?? 10));
-  V.currentTime = t;
+  seek(t - 2);
   drawRange();
 }
+
+// Next/prev relative to where a jump would land (marker − 2 s); P restarts the current marker first.
+function stepMarker(dir) {
+  const ms = markers(), t = V.currentTime;
+  const m = dir > 0 ? ms.find(x => x - 2 > t + 0.3) : ms.findLast(x => x - 2 < t - 0.3);
+  if (m != null) jumpMarker(m);
+}
+
+async function setMarkers(ms) {
+  const m = E.m;
+  ms = [...ms].sort((a, b) => a - b);
+  if (!m || await call('set_markers', { path: m.path, markers: ms }) === undefined) return;
+  m.markers = ms;
+  if (E.m === m) { drawMarks(); drawHead(); }
+}
+function addMarker() {
+  const t = Math.round(V.currentTime * 10) / 10;
+  if (!markers().some(x => Math.abs(x - t) < 0.5)) setMarkers([...markers(), t]);
+}
+$('#mk-prev').addEventListener('click', () => stepMarker(-1));
+$('#mk-next').addEventListener('click', () => stepMarker(1));
+$('#mk-add').addEventListener('click', addMarker);
+$('#mk-list').addEventListener('click', e => {
+  const r = e.target.closest('.row');
+  if (!r) return;
+  const i = +r.dataset.i;
+  if (e.target.closest('.x')) setMarkers(markers().filter((_, j) => j !== i));
+  else jumpMarker(markers()[i]);
+});
+
+/* ---------- segments ---------- */
+function drawSegs() {
+  const n = E.segs.length;
+  $('#seg-list').innerHTML = E.segs.map(([a, b], i) => `<div class="row" data-i="${i}"><span>${i + 1}. ${fmtT(a)} → ${fmtT(b)} (${nf.format(b - a)} s)</span><button class="x" title="Retirer">✕</button></div>`).join('');
+  const box = $('#tl-segs');
+  box.replaceChildren();
+  if (E.dur) for (const [a, b] of E.segs) {
+    const d = document.createElement('div');
+    d.className = 'tl-seg';
+    d.style.left = pct(a);
+    d.style.width = (b - a) / E.dur * 100 + '%';
+    box.append(d);
+  }
+  $('#merge-row').hidden = n < 2;
+  $('#export').textContent = n < 2 ? 'Créer le clip' : $('#merge').checked ? `Créer 1 clip (${n} segments)` : `Créer ${n} clips`;
+}
+function addSeg() {
+  if (E.outT - E.inT < 0.1) return;
+  E.segs.push([E.inT, E.outT]);
+  E.segs.sort((x, y) => x[0] - y[0]);
+  drawSegs();
+}
+$('#seg-add').addEventListener('click', addSeg);
+$('#merge').addEventListener('change', drawSegs);
+$('#seg-list').addEventListener('click', e => {
+  const r = e.target.closest('.row');
+  if (!r) return;
+  const i = +r.dataset.i;
+  if (e.target.closest('.x')) { E.segs.splice(i, 1); drawSegs(); return; }
+  [E.inT, E.outT] = E.segs[i];
+  seek(E.inT);
+  drawRange();
+});
 
 function tlMove(e) {
   const r = tl.getBoundingClientRect();
@@ -277,21 +411,29 @@ tl.addEventListener('pointermove', e => { if (E.drag) tlMove(e); });
 for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, () => { E.drag = null; });
 
 document.addEventListener('keydown', e => {
-  if (S.view !== 'editor' || !E.m || e.ctrlKey || e.altKey || e.metaKey || $('#modal').open) return;
+  if (S.view !== 'editor' || !E.m || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;
   if (e.target.matches('input[type=text], input:not([type]), textarea, select')) return;
   const t = V.currentTime, step = 1 / 60;
   switch (e.key.toLowerCase()) {
-    case ' ': document.activeElement?.blur(); togglePlay(); break;
-    case 'arrowleft': V.currentTime = Math.max(0, t - 5); break;
-    case 'arrowright': V.currentTime = Math.min(E.dur, t + 5); break;
-    case ',': V.pause(); V.currentTime = Math.max(0, t - step); break;
-    case '.': V.pause(); V.currentTime = Math.min(E.dur, t + step); break;
+    case ' ': case 'k': document.activeElement?.blur(); togglePlay(); break;
+    case 'arrowleft': seek(t - 5); break;
+    case 'arrowright': seek(t + 5); break;
+    case 'j': seek(t - 10); break;
+    case 'l': seek(t + 10); break;
+    case ',': V.pause(); seek(t - step); break;
+    case '.': V.pause(); seek(t + step); break;
     case 'i': E.inT = Math.min(t, E.outT - 0.1); drawRange(); break;
     case 'o': E.outT = Math.max(t, E.inT + 0.1); drawRange(); break;
+    case 'n': stepMarker(1); break;
+    case 'p': stepMarker(-1); break;
+    case 'm': addMarker(); break;
+    case 'enter': document.activeElement?.blur(); addSeg(); break; // preventDefault below also cancels a focused button's click
+    case 'h': $('#help-dlg').showModal(); break;
     default: return;
   }
   e.preventDefault();
 });
+$('#help').addEventListener('click', () => $('#help-dlg').showModal());
 
 /* ---------- crop ---------- */
 function layoutOv() {
@@ -380,12 +522,22 @@ $('#modes').addEventListener('change', () => {
   const copy = mode() === 'copy';
   $('#crop-on').disabled = copy;
   $('#ratios').classList.toggle('off', copy);
+  $('#tracks').classList.toggle('off', copy);
   if (copy) setCrop(false);
 });
 
 $('#export').addEventListener('click', async e => {
-  const b = e.currentTarget, m = E.m;
-  if (!m || E.outT - E.inT < 0.1) return;
+  const b = e.currentTarget, m = E.m, n = E.segs.length;
+  const ranges = n ? E.segs.map(s => [...s]) : [[E.inT, E.outT]];
+  if (!m || (!n && E.outT - E.inT < 0.1)) return;
+  // null = backend default (full mix / all tracks); else the enabled tracks to mix.
+  let tracks = null;
+  const nt = m.tracks?.length || 0;
+  if (nt > 1 && mode() !== 'copy') {
+    const sel = [];
+    for (let i = 1; i < nt; i++) if (E.trOn[i]) sel.push(i);
+    if (sel.length < nt - 1) tracks = sel;
+  }
   let crop = null;
   if (E.cropOn) {
     crop = evenCrop();
@@ -395,12 +547,17 @@ $('#export').addEventListener('click', async e => {
   b.classList.add('busy');
   b.textContent = 'Création…';
   const out = await call('export_clip', {
-    src: m.path, start: E.inT, end: E.outT, crop, mode: mode(), name: $('#clip-name').value.trim(),
+    src: m.path, ranges, merge: n > 1 && $('#merge').checked, crop, mode: mode(), name: $('#clip-name').value.trim(), tracks,
   });
   b.disabled = false;
   b.classList.remove('busy');
-  b.textContent = 'Créer le clip';
-  if (out !== undefined) { toast('Clip créé'); loadMedia(); }
+  if (out && E.m === m) E.segs = [];
+  drawSegs();
+  if (out) {
+    const k = out.length, s = k > 1 ? 's' : '';
+    toast(`${k} clip${s} créé${s}`);
+    loadMedia();
+  }
 });
 
 /* ---------- settings ---------- */
@@ -429,7 +586,7 @@ function readForm() {
     if (!k) continue;
     c[k] = el.type === 'checkbox' ? el.checked
       : Array.isArray(old) ? el.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
-      : typeof old === 'number' ? Number(el.value)
+      : typeof old === 'number' || el.type === 'number' ? Number(el.value)
       : el.value.trim();
   }
   return c;
@@ -440,10 +597,20 @@ async function openSettings() {
   if (cfg) S.cfg = cfg;
   if (!S.cfg) return;
   const list = mics || [];
-  if (S.cfg.mic && !list.includes(S.cfg.mic)) list.push(S.cfg.mic);
-  F.elements.mic.innerHTML = '<option value="">Aucun</option>' + list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  if (S.cfg.mic && S.cfg.mic !== 'default' && !list.includes(S.cfg.mic)) list.push(S.cfg.mic);
+  F.elements.mic.innerHTML = '<option value="">Aucun</option><option value="default">Micro par défaut de Windows</option>'
+    + list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
   fillForm(S.cfg);
+  showClipMode();
 }
+
+const showClipMode = () => {
+  const ss = F.elements.clipMode.value === 'startstop';
+  for (const el of F.querySelectorAll('.m-ss')) el.hidden = !ss;
+  for (const el of F.querySelectorAll('.m-last')) el.hidden = ss;
+};
+F.elements.clipMode.addEventListener('change', showClipMode);
+for (const b of F.querySelectorAll('.hk-x')) b.addEventListener('click', () => { b.previousElementSibling.value = ''; });
 
 F.addEventListener('submit', async e => {
   e.preventDefault();
@@ -459,7 +626,7 @@ F.addEventListener('submit', async e => {
 // Hotkey capture: focus the field, press a combo.
 for (const inp of F.querySelectorAll('.hk')) {
   inp.addEventListener('focus', () => { inp.dataset.old = inp.value; inp.value = ''; inp.placeholder = 'Appuie sur une touche…'; });
-  inp.addEventListener('blur', () => { if (!inp.value) inp.value = inp.dataset.old || ''; });
+  inp.addEventListener('blur', () => { if (!inp.value) inp.value = inp.dataset.old || ''; inp.placeholder = 'Désactivé'; });
   inp.addEventListener('keydown', e => {
     if (e.key === 'Tab') return;
     e.preventDefault();

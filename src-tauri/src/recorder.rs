@@ -1,33 +1,61 @@
-//! Enregistrement : ffmpeg capture l'écran (DXGI, sur GPU) et encode en AV1 matériel ;
-//! le son du PC (WASAPI loopback) lui arrive par stdin. Rien ne transite par la RAM en dehors de l'audio.
+//! Enregistrement : ffmpeg capture l'écran (DXGI, sur GPU) et encode en AV1 matériel ; le son arrive par stdin
+//! (4 pistes, voir audio.rs). Sortie double : la session complète + un tampon circulaire de segments de 4 s
+//! qui sert aux clips instantanés sans relire la session.
+use crate::audio::{self, Audio};
 use crate::config::Config;
 use crate::{media, win};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
-use std::io::Write;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 pub const NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL: u32 = 0x0000_4000;
+const SEGMENT: f64 = 4.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Pending,
+    Busy,
+    Done,
+}
+
+struct Range {
+    start: f64,
+    end: f64,
+    state: State,
+}
 
 pub struct Rec {
     child: Child,
-    stop: Arc<AtomicBool>,
-    audio: Option<JoinHandle<()>>,
+    audio: Option<Audio>,
     pub path: PathBuf,
-    started: Instant,
+    /// Début de la vidéo (fixé par la pompe audio quand ffmpeg démarre).
+    t0: Arc<OnceLock<Instant>>,
+    spawned: Instant,
     since: u64,
     markers: Vec<f64>,
+    ranges: Arc<Mutex<Vec<Range>>>,
+    open_clip: Option<f64>,
+    ended: Arc<AtomicBool>,
     /// None = enregistrement manuel (arrêté seulement à la main).
     pid: Option<u32>,
     game: String,
+}
+
+impl Rec {
+    fn now(&self) -> f64 {
+        self.t0.get().unwrap_or(&self.spawned).elapsed().as_secs_f64()
+    }
+
+    fn save_meta(&self, complete: bool, duration: f64) {
+        let tracks = audio::TRACKS.map(String::from).to_vec();
+        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete });
+    }
 }
 
 pub struct Shared {
@@ -67,20 +95,28 @@ impl Shared {
     }
 }
 
-fn now() -> u64 {
+fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Boucle de détection : un coup d'œil toutes les 2 s, rien d'autre.
+/// Fil des raccourcis + boucle de détection (un coup d'œil toutes les 2 s) + réparation des sessions interrompues.
 pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
     {
         let (sh, app) = (sh.clone(), app.clone());
         std::thread::spawn(move || {
             let keys = || {
                 let c = sh.cfg();
-                (c.clip_hotkey, c.record_hotkey)
+                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey]
             };
             win::hotkey_loop(keys, |id| on_hotkey(&app, &sh, id), &sh.hotkey_thread);
+        });
+    }
+    {
+        let (sh, app) = (sh.clone(), app.clone());
+        std::thread::spawn(move || {
+            if media::repair_all(&sh.cfg()) > 0 {
+                let _ = app.emit("media-changed", ());
+            }
         });
     }
     std::thread::spawn(move || {
@@ -92,15 +128,17 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
     });
 }
 
-fn tick(app: &AppHandle, sh: &Shared, candidate: &mut Option<u32>) {
+fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
     let cfg = sh.cfg();
     let mut guard = sh.rec.lock().unwrap();
     if let Some(rec) = guard.as_mut() {
+        // ffmpeg mort (changement de mode d'affichage, pilote…) : on clôt, la boucle relance une nouvelle partie.
         let died = matches!(rec.child.try_wait(), Ok(Some(_)));
         let game_gone = rec.pid.is_some_and(|p| !win::process_alive(p));
         if died || game_gone {
             let rec = guard.take().unwrap();
             drop(guard);
+            let _ = app.emit("status", sh.status());
             finish(app, sh, rec);
         }
         return;
@@ -133,20 +171,45 @@ fn tick(app: &AppHandle, sh: &Shared, candidate: &mut Option<u32>) {
 }
 
 fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
-    let sounds = sh.cfg().sounds;
-    if id == win::HOTKEY_CLIP {
-        let ok = match sh.rec.lock().unwrap().as_mut() {
-            Some(r) => {
-                r.markers.push(r.started.elapsed().as_secs_f64());
-                true
-            }
-            None => false,
-        };
-        if sounds {
-            win::beep(ok);
-        }
-    } else if id == win::HOTKEY_RECORD {
+    let cfg = sh.cfg();
+    if id == win::HOTKEY_RECORD {
         toggle(app, sh);
+        return;
+    }
+    let mut guard = sh.rec.lock().unwrap();
+    let Some(rec) = guard.as_mut() else {
+        if cfg.sounds {
+            win::beep(false);
+        }
+        return;
+    };
+    let t = rec.now();
+    let range = if id == win::HOTKEY_MARKER {
+        rec.markers.push(t);
+        rec.save_meta(false, 0.0);
+        None
+    } else if cfg.clip_mode == "startstop" {
+        match rec.open_clip.take() {
+            None => {
+                rec.open_clip = Some((t - cfg.clip_preroll).max(0.0));
+                None
+            }
+            Some(s) => Some((s, t)),
+        }
+    } else {
+        Some(((t - cfg.clip_before).max(0.0), t + cfg.clip_after))
+    };
+    if let Some((start, end)) = range {
+        let mut ranges = rec.ranges.lock().unwrap();
+        ranges.push(Range { start, end, state: State::Busy });
+        let idx = ranges.len() - 1;
+        drop(ranges);
+        let (app, cfg, path, game) = (app.clone(), cfg.clone(), rec.path.clone(), rec.game.clone());
+        let (ranges, ended) = (rec.ranges.clone(), rec.ended.clone());
+        std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended));
+    }
+    if cfg.sounds {
+        win::beep(true);
     }
 }
 
@@ -154,7 +217,8 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Status {
     let current = sh.rec.lock().unwrap().take();
     match current {
         Some(rec) => {
-            *sh.ignored_pid.lock().unwrap() = rec.pid;
+            // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
+            *sh.ignored_pid.lock().unwrap() = rec.pid.or_else(|| win::foreground().map(|f| f.pid));
             let (app, sh) = (app.clone(), sh.clone());
             std::thread::spawn(move || finish(&app, &sh, rec));
         }
@@ -177,32 +241,44 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Status {
     st
 }
 
+fn ring_dir(session: &Path) -> PathBuf {
+    session.parent().unwrap_or(Path::new(".")).join(".clippy").join("ring")
+}
+
 fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Result<Rec> {
-    let game = match fg.exe.trim_end_matches(".exe").trim_end_matches(".EXE") {
-        "" => "Jeu".to_string(),
-        g => g.to_string(),
+    let game = match media::clean_name(fg.exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']'], "") {
+        g if g.is_empty() => "Jeu".to_string(),
+        g => g,
     };
-    let path = cfg.sessions_dir().join(format!("{game} {}.webm", win::local_stamp()));
+    let dir = cfg.sessions_dir();
+    let file = format!("{game} {}.webm", win::local_stamp());
+    let path = dir.join(&file);
+    let ring = ring_dir(&path);
+    let _ = std::fs::remove_dir_all(&ring);
+    std::fs::create_dir_all(&ring)?;
     let idx = win::output_index(fg.monitor);
 
-    // Format du son système (mix WASAPI, quasi toujours f32).
-    let device = cpal::default_host().default_output_device();
-    let fmt = device.as_ref().and_then(|d| d.default_output_config().ok());
-    let (rate, channels) = fmt.as_ref().map(|f| (f.sample_rate().0, f.channels())).unwrap_or((48000, 2));
-    let float = fmt.as_ref().is_some_and(|f| f.sample_format() == cpal::SampleFormat::F32);
-
-    let fps = cfg.fps.to_string();
+    // Le tampon couvre au moins 2 min : clips "dernières secondes" et la plupart des clips début/fin.
+    let cover = (cfg.clip_before + cfg.clip_after).max(120.0) + 4.0 * SEGMENT;
+    let wrap = (cover / SEGMENT).ceil() as u32;
+    let tee = format!(
+        "[f=webm]{file}|[f=segment:onfail=ignore:segment_time={SEGMENT}:segment_wrap={wrap}:segment_list=.clippy/ring/ring.csv:\
+         segment_list_type=csv:segment_list_size={wrap}:reset_timestamps=1:segment_format=webm].clippy/ring/r%03d.webm"
+    );
     let gop = (cfg.fps * 2).to_string();
     let mut cmd = Command::new(&cfg.ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-        .arg(format!("ddagrab=output_idx={idx}:framerate={fps}"))
-        .args(["-thread_queue_size", "1024", "-f", "f32le", "-ar", &rate.to_string(), "-ac", &channels.to_string(), "-i", "pipe:0"]);
-    if cfg.mic.is_empty() {
-        cmd.args(["-map", "0:v", "-map", "1:a"]);
-    } else {
-        cmd.args(["-thread_queue_size", "1024", "-f", "dshow", "-audio_buffer_size", "50", "-i"])
-            .arg(format!("audio={}", cfg.mic))
-            .args(["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=first:normalize=0[a]", "-map", "0:v", "-map", "[a]"]);
+    cmd.current_dir(&dir)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps))
+        .args(["-thread_queue_size", "1024", "-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CHANNELS.to_string(), "-i", "pipe:0"]);
+    let split = (0..audio::TRACKS.len())
+        .map(|t| format!("[s{t}]pan=stereo|c0=c{}|c1=c{}[a{t}]", t * 2, t * 2 + 1))
+        .collect::<Vec<_>>()
+        .join(";");
+    let outs: String = (0..audio::TRACKS.len()).map(|t| format!("[s{t}]")).collect();
+    cmd.args(["-filter_complex", &format!("[1:a]asplit={}{outs};{split}", audio::TRACKS.len()), "-map", "0:v"]);
+    for (t, label) in audio::TRACKS.iter().enumerate() {
+        cmd.args(["-map", &format!("[a{t}]"), &format!("-metadata:s:a:{t}"), &format!("title={label}")]);
     }
     cmd.args(["-c:v", &cfg.encoder]);
     if cfg.encoder.contains("nvenc") {
@@ -212,7 +288,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
         // shortcut: réglages qualité seulement pour NVENC, à étendre si un jour GPU AMD/Intel.
         cmd.args(["-b:v", "0"]);
     }
-    cmd.args(["-g", &gop, "-c:a", "libopus", "-b:a", "160k", "-ac", "2", "-shortest", "-f", "webm"]).arg(&path);
+    cmd.args(["-g", &gop, "-c:a", "libopus", "-b:a", "96k", "-b:a:0", "160k", "-flags", "+global_header", "-shortest", "-f", "tee", &tee]);
     let log = std::fs::File::create(crate::config::data_dir().join("ffmpeg.log"))?;
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -221,85 +297,135 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
         .creation_flags(NO_WINDOW | BELOW_NORMAL)
         .spawn()?;
 
-    let stdin = child.stdin.take().unwrap();
-    let stop = Arc::new(AtomicBool::new(false));
-    let started = Instant::now();
-    let s = stop.clone();
-    let audio = std::thread::spawn(move || audio_pump(stdin, s, started, rate, channels as usize, float));
-    Ok(Rec { child, stop, audio: Some(audio), path, started, since: now(), markers: vec![], pid, game })
+    let t0 = Arc::new(OnceLock::new());
+    let discord = win::root_process(&["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"]);
+    // shortcut: Discord lancé après le début de la partie n'est pas capturé sur sa piste (il reste dans "Tout").
+    let game_pid = Some(fg.pid).filter(|&p| Some(p) != discord);
+    let audio = Audio::start(child.stdin.take().unwrap(), game_pid, discord, &cfg.mic, t0.clone());
+    let rec = Rec {
+        child,
+        audio: Some(audio),
+        path,
+        t0,
+        spawned: Instant::now(),
+        since: unix_now(),
+        markers: vec![],
+        ranges: Arc::default(),
+        open_clip: None,
+        ended: Arc::default(),
+        pid,
+        game,
+    };
+    rec.save_meta(false, 0.0);
+    Ok(rec)
 }
 
-/// Envoie le son système à ffmpeg, calé sur l'horloge : bouche les silences, rogne la dérive.
-fn audio_pump(mut out: ChildStdin, stop: Arc<AtomicBool>, start: Instant, rate: u32, ch: usize, float: bool) {
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<f32>>();
-    let stream = float
-        .then(|| cpal::default_host().default_output_device())
-        .flatten()
-        .and_then(|d| {
-            let cfg = d.default_output_config().ok()?.config();
-            // Un flux d'entrée sur un périphérique de sortie = loopback WASAPI.
-            d.build_input_stream(&cfg, move |data: &[f32], _: &_| drop(tx.send(data.to_vec())), |e| eprintln!("audio : {e}"), None).ok()
-        });
-    if let Some(s) = &stream {
-        let _ = s.play();
-    }
-    let slack = rate as u64 / 20; // 50 ms de marge
-    let mut written: u64 = 0;
-    let mut buf: Vec<f32> = Vec::with_capacity(rate as usize * ch);
-    let mut bytes: Vec<u8> = Vec::with_capacity(rate as usize * ch * 4);
-    while !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(10));
-        buf.extend(rx.try_iter().flatten());
-        let target = (start.elapsed().as_secs_f64() * rate as f64) as u64;
-        let have = (buf.len() / ch) as u64;
-        if written + have > target + slack {
-            let excess = ((written + have - target) as usize).min(have as usize);
-            buf.drain(..excess * ch);
-        }
-        if written + (buf.len() / ch) as u64 + 2 * slack < target {
-            // Rien ne joue (le loopback se tait) : silence jusqu'à l'heure actuelle.
-            buf.resize(((target - written - slack / 2) as usize) * ch, 0.0);
-        }
-        bytes.clear();
-        buf.iter().for_each(|s| bytes.extend_from_slice(&s.to_le_bytes()));
-        if out.write_all(&bytes).is_err() {
+/// Lignes "r003.webm,début,fin" du tampon circulaire (temps de la session).
+fn ring_segments(ring: &Path) -> Vec<(PathBuf, f64, f64)> {
+    let text = std::fs::read_to_string(ring.join("ring.csv")).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let mut it = l.rsplitn(3, ',');
+            let (e, s, f) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?);
+            Some((ring.join(f.trim_matches('"')), s, e))
+        })
+        .collect()
+}
+
+/// Découpe un clip dans le tampon circulaire dès que sa fin est écrite. Sinon il sera coupé en fin de session.
+fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool) {
+    let (start, end) = {
+        let r = &ranges.lock().unwrap()[idx];
+        (r.start, r.end)
+    };
+    let ring = ring_dir(session);
+    let mut ok = false;
+    while !ended.load(Ordering::Relaxed) {
+        let segs = ring_segments(&ring);
+        if segs.iter().any(|s| s.2 >= end) {
+            let used: Vec<_> = segs.iter().filter(|s| s.2 > start && s.1 < end).collect();
+            // Le tampon doit couvrir tout le début du clip (sinon il a déjà été écrasé).
+            if used.first().is_some_and(|s| s.1 <= start + 0.5) {
+                let parts: Vec<_> = used.iter().map(|(f, s, e)| (f.clone(), (start - s).max(0.0), end.min(*e) - s)).collect();
+                let name = format!("{game} clip {}", win::local_stamp());
+                ok = media::export(cfg, &parts, None, "copy", &name, None, game).is_ok();
+            }
             break;
         }
-        written += (buf.len() / ch) as u64;
-        buf.clear();
+        std::thread::sleep(Duration::from_millis(500));
     }
-    // `out` est fermé ici : avec -shortest, ffmpeg finalise proprement le fichier.
+    ranges.lock().unwrap()[idx].state = if ok { State::Done } else { State::Pending };
+    if ok {
+        let _ = app.emit("media-changed", ());
+    }
 }
 
-/// Arrête ffmpeg proprement puis découpe les clips marqués, vignette, quota.
+/// Arrête ffmpeg proprement, répare si besoin, coupe les clips restants, vignette, quota.
 pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
-    rec.stop.store(true, Ordering::Relaxed);
-    if let Some(h) = rec.audio.take() {
-        let _ = h.join();
+    if let Some(a) = rec.audio.take() {
+        a.stop(); // ferme stdin : avec -shortest, ffmpeg finalise le fichier
     }
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while !matches!(rec.child.try_wait(), Ok(Some(_))) {
-        if Instant::now() > deadline {
-            let _ = rec.child.kill();
-            break;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let clean = loop {
+        match rec.child.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            _ if Instant::now() > deadline => {
+                let _ = rec.child.kill();
+                break false;
+            }
+            _ => std::thread::sleep(Duration::from_millis(100)),
         }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    };
+    rec.ended.store(true, Ordering::Relaxed);
     let _ = app.emit("status", sh.status());
     let cfg = sh.cfg();
-    let duration = rec.started.elapsed().as_secs_f64();
     if !rec.path.exists() {
         return;
     }
-    media::write_meta(&rec.path, &media::Meta { duration, markers: rec.markers.clone(), game: rec.game.clone() });
-    media::make_thumb(&cfg, &rec.path, duration);
-    for (i, m) in rec.markers.iter().enumerate() {
-        let start = (m - cfg.clip_before).max(0.0);
-        let end = (m + cfg.clip_after).min(duration);
-        let name = format!("{} clip {}", rec.game, i + 1);
-        let stem = rec.path.file_stem().unwrap_or_default().to_string_lossy();
-        let _ = media::export(&cfg, &rec.path, start, end, None, "copy", &format!("{name} {}", &stem[stem.len().saturating_sub(19)..]));
+    if !clean {
+        // ffmpeg tué ou planté : la vidéo est lisible (Matroska) mais sans index, on le reconstruit.
+        media::repair(&cfg, &rec.path);
     }
+    let duration = media::probe_duration(&cfg, &rec.path).unwrap_or_else(|| rec.now());
+    if let Some(s) = rec.open_clip.take() {
+        rec.ranges.lock().unwrap().push(Range { start: s, end: duration, state: State::Pending });
+    }
+    rec.save_meta(true, duration);
+    let _ = app.emit("media-changed", ());
+    media::make_thumb(&cfg, &rec.path, duration);
+    // Attend les clips instantanés en cours, puis coupe ceux qui n'ont pas pu l'être depuis la session.
+    let wait = Instant::now() + Duration::from_secs(60);
+    while rec.ranges.lock().unwrap().iter().any(|r| r.state == State::Busy) && Instant::now() < wait {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let pending: Vec<(f64, f64)> = rec.ranges.lock().unwrap().iter().filter(|r| r.state == State::Pending).map(|r| (r.start, r.end.min(duration))).collect();
+    for (s, e) in pending {
+        let _ = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game);
+    }
+    let _ = std::fs::remove_dir_all(ring_dir(&rec.path));
     media::enforce_quota(&cfg, Some(&rec.path));
     let _ = app.emit("media-changed", ());
+}
+
+/// Autotest (build debug, `--selftest`) : enregistrement manuel, repère, clip instantané, arrêt, puis quitte.
+#[cfg(debug_assertions)]
+pub fn selftest(app: AppHandle, sh: Arc<Shared>) {
+    std::thread::spawn(move || {
+        let step = |s| std::thread::sleep(Duration::from_secs(s));
+        step(1);
+        toggle(&app, &sh);
+        step(8);
+        on_hotkey(&app, &sh, win::HOTKEY_MARKER);
+        step(4);
+        on_hotkey(&app, &sh, win::HOTKEY_CLIP);
+        step(12);
+        eprintln!("selftest: instant clips {:?}", std::fs::read_dir(sh.cfg().clips_dir()).map(|d| d.count()));
+        toggle(&app, &sh);
+        while sh.rec.lock().unwrap().is_some() {
+            step(1);
+        }
+        step(15);
+        eprintln!("selftest: done");
+        app.exit(0);
+    });
 }

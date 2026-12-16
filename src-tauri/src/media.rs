@@ -7,11 +7,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct Meta {
     pub duration: f64,
     pub markers: Vec<f64>,
     pub game: String,
+    /// Noms des pistes audio (vide = une seule piste).
+    pub tracks: Vec<String>,
+    /// false tant que l'enregistrement tourne : si on le retrouve ainsi au démarrage, il a été interrompu.
+    pub complete: bool,
+}
+
+impl Default for Meta {
+    fn default() -> Self {
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true }
+    }
 }
 
 #[derive(Serialize)]
@@ -25,10 +36,11 @@ pub struct Media {
     thumb: Option<PathBuf>,
     markers: Vec<f64>,
     game: String,
+    tracks: Vec<String>,
     recording: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Crop {
     x: u32,
     y: u32,
@@ -46,7 +58,7 @@ pub fn write_meta(path: &Path, m: &Meta) {
     let _ = std::fs::write(side(path, "json"), serde_json::to_vec(m).unwrap_or_default());
 }
 
-fn read_meta(path: &Path) -> Meta {
+pub fn read_meta(path: &Path) -> Meta {
     std::fs::read(side(path, "json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
@@ -72,18 +84,21 @@ pub fn make_thumb(cfg: &Config, path: &Path, duration: f64) {
     let _ = run(c);
 }
 
-fn clean_name(s: &str) -> String {
+pub fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string()
 }
 
-/// Découpe [start, end] de `src` dans le dossier Clips. `mode` : copy (instantané), h264 (compatible), av1 (léger).
-pub fn export(cfg: &Config, src: &Path, start: f64, end: f64, crop: Option<Crop>, mode: &str, name: &str) -> Result<PathBuf, String> {
-    if end <= start {
+/// Crée un clip dans le dossier Clips à partir de morceaux `(fichier, début, fin)` mis bout à bout
+/// (concat de ffmpeg). `mode` : copy (instantané, toutes les pistes), h264 (compatible), av1 (léger).
+/// `tracks` : pistes audio à mélanger (indices ≥ 1) ; None = piste 0 (tout).
+pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[usize]>, game: &str) -> Result<PathBuf, String> {
+    let duration: f64 = parts.iter().map(|p| p.2 - p.1).sum();
+    if parts.is_empty() || parts.iter().any(|p| p.2 <= p.1) {
         return Err("Sélection vide".into());
     }
-    let src_ext = src.extension().and_then(|e| e.to_str()).unwrap_or("webm");
+    let src_ext = parts[0].0.extension().and_then(|e| e.to_str()).unwrap_or("webm").to_string();
     let ext = match mode {
-        "copy" => src_ext,
+        "copy" => src_ext.as_str(),
         "h264" => "mp4",
         _ => "webm",
     };
@@ -98,18 +113,38 @@ pub fn export(cfg: &Config, src: &Path, start: f64, end: f64, crop: Option<Crop>
         }
         out = cfg.clips_dir().join(format!("{name} ({i}).{ext}"));
     }
+    let list = std::env::temp_dir().join(format!("clippy-{}-{}.txt", std::process::id(), crate::win::local_stamp().replace(' ', "_")));
+    let text: String = parts
+        .iter()
+        .map(|(f, s, e)| format!("file '{}'\ninpoint {s:.3}\noutpoint {e:.3}\n", f.display().to_string().replace('\'', "'\\''")))
+        .collect();
+    std::fs::write(&list, text).map_err(|e| e.to_string())?;
     let mut c = ffmpeg(cfg);
     if mode != "copy" {
         c.args(["-hwaccel", "auto"]);
     }
-    c.args(["-ss", &format!("{start:.3}")]).arg("-i").arg(src).args(["-t", &format!("{:.3}", end - start)]);
-    let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x, k.y));
+    c.args(["-f", "concat", "-safe", "0", "-i"]).arg(&list);
+    let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x & !1, k.y & !1));
     if let Some(f) = &crop {
         c.args(["-vf", f]);
     }
+    if mode == "copy" {
+        c.args(["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero"]);
+    } else {
+        c.args(["-map", "0:v:0"]);
+        match tracks {
+            None => drop(c.args(["-map", "0:a:0?"])),
+            Some([]) => drop(c.arg("-an")),
+            Some([one]) => drop(c.args(["-map", &format!("0:a:{one}")])),
+            Some(many) => {
+                let ins: String = many.iter().map(|t| format!("[0:a:{t}]")).collect();
+                c.args(["-filter_complex", &format!("{ins}amix=inputs={}:normalize=0[mix]", many.len()), "-map", "[mix]"]);
+            }
+        }
+    }
     let nvenc = cfg.encoder.contains("nvenc");
     match mode {
-        "copy" => drop(c.args(["-c", "copy", "-avoid_negative_ts", "make_zero"])),
+        "copy" => {}
         "h264" => {
             c.args(["-c:v", &cfg.encoder.replace("av1", "h264")]);
             if nvenc {
@@ -125,15 +160,97 @@ pub fn export(cfg: &Config, src: &Path, start: f64, end: f64, crop: Option<Crop>
             c.args(["-c:a", "libopus", "-b:a", "160k"]);
         }
     }
-    run({
-        c.arg(&out);
-        c
-    })?;
-    let src_meta = read_meta(src);
-    let duration = end - start;
-    write_meta(&out, &Meta { duration, markers: vec![], game: src_meta.game });
+    c.arg(&out);
+    let res = run(c);
+    let _ = std::fs::remove_file(&list);
+    res?;
+    let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
+    write_meta(&out, &Meta { duration, game: game.to_string(), tracks, ..Default::default() });
     make_thumb(cfg, &out, duration);
     Ok(out)
+}
+
+fn ffprobe(cfg: &Config) -> Command {
+    // ffprobe est livré à côté de ffmpeg.
+    let mut c = Command::new(cfg.ffmpeg.replace("ffmpeg", "ffprobe"));
+    c.stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
+    c
+}
+
+pub fn probe_duration(cfg: &Config, path: &Path) -> Option<f64> {
+    let out = ffprobe(cfg).args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(path).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+fn audio_track_count(cfg: &Config, path: &Path) -> usize {
+    let out = ffprobe(cfg).args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"]).arg(path).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).lines().count()).unwrap_or(0)
+}
+
+/// Reconstruit l'index d'une vidéo coupée net (crash, PC éteint) : copie sans réencodage, quelques secondes.
+pub fn repair(cfg: &Config, path: &Path) {
+    let tmp = path.with_extension("repair.webm");
+    let mut c = ffmpeg(cfg);
+    c.arg("-i").arg(path).args(["-map", "0", "-c", "copy"]).arg(&tmp);
+    c.creation_flags(NO_WINDOW | 0x4000);
+    if run(c).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+        let mut m = read_meta(path);
+        m.duration = probe_duration(cfg, path).unwrap_or(m.duration);
+        if m.tracks.is_empty() && audio_track_count(cfg, path) == crate::audio::TRACKS.len() {
+            m.tracks = crate::audio::TRACKS.map(String::from).to_vec();
+        }
+        m.complete = true;
+        write_meta(path, &m);
+        make_thumb(cfg, path, m.duration);
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Au démarrage : répare les sessions restées "en cours" (Clippy ou le PC coupés pendant l'enregistrement).
+pub fn repair_all(cfg: &Config) -> usize {
+    let todo: Vec<_> = list_dir(&cfg.sessions_dir(), None).into_iter().filter(|m| !side(&m.path, "json").exists() || !read_meta(&m.path).complete).collect();
+    for m in &todo {
+        let mut meta = read_meta(&m.path);
+        if meta.game.is_empty() {
+            meta.game = m.name.rsplitn(3, ' ').nth(2).unwrap_or("Jeu").to_string();
+            meta.complete = false;
+            write_meta(&m.path, &meta);
+        }
+        repair(cfg, &m.path);
+    }
+    todo.len()
+}
+
+/// Pistes audio séparées pour l'aperçu de l'éditeur (copie sans réencodage, mise en cache).
+pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, PathBuf)> {
+    let labels = read_meta(path).tracks;
+    if labels.len() <= 1 {
+        return vec![];
+    }
+    labels
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, label)| {
+            let out = side(path, &format!("a{i}.webm"));
+            if !out.exists() {
+                let tmp = side(path, &format!("a{i}.tmp.webm"));
+                let mut c = ffmpeg(cfg);
+                c.arg("-i").arg(path).args(["-map", &format!("0:a:{i}"), "-c", "copy", "-vn"]).arg(&tmp);
+                run(c).ok()?;
+                std::fs::rename(&tmp, &out).ok()?;
+            }
+            Some((label, out))
+        })
+        .collect()
+}
+
+pub fn set_markers(path: &Path, mut markers: Vec<f64>) {
+    markers.retain(|m| m.is_finite() && *m >= 0.0);
+    markers.sort_by(|a, b| a.total_cmp(b));
+    let mut m = read_meta(path);
+    m.markers = markers;
+    write_meta(path, &m);
 }
 
 fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
@@ -158,6 +275,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 thumb,
                 markers: meta.markers,
                 game: meta.game,
+                tracks: meta.tracks,
                 recording: recording == Some(path.as_path()),
                 path,
             })
@@ -188,7 +306,8 @@ pub fn enforce_quota(cfg: &Config, keep: Option<&Path>) {
 
 /// `to_bin` : corbeille (suppression manuelle) ; sinon effacement définitif (quota).
 pub fn remove(path: &Path, to_bin: bool) {
-    let sides = [side(path, "json"), side(path, "jpg")];
+    let mut sides = vec![side(path, "json"), side(path, "jpg")];
+    sides.extend((0..8).map(|i| side(path, &format!("a{i}.webm"))));
     if to_bin {
         recycle(path);
     } else {
@@ -233,17 +352,8 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
         return Err("Un fichier porte déjà ce nom".into());
     }
     std::fs::rename(path, &to).map_err(|e| e.to_string())?;
-    for s in ["json", "jpg"] {
-        let _ = std::fs::rename(side(path, s), side(&to, s));
+    for s in ["json", "jpg"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm"))) {
+        let _ = std::fs::rename(side(path, &s), side(&to, &s));
     }
     Ok(to)
-}
-
-pub fn list_mics(cfg: &Config) -> Vec<String> {
-    let out = Command::new(&cfg.ffmpeg)
-        .args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
-        .creation_flags(NO_WINDOW)
-        .output();
-    let text = out.map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).unwrap_or_default();
-    text.lines().filter(|l| l.ends_with("(audio)")).filter_map(|l| l.split('"').nth(1).map(String::from)).collect()
 }

@@ -57,6 +57,7 @@
         </div>
         <div class="tl" id="tl">
           <div class="tl-track"></div>
+          <div id="tl-segs"></div>
           <div class="tl-range" id="tl-range"></div>
           <div id="tl-marks"></div>
           <div class="tl-h" data-h="in" id="h-in"></div>
@@ -68,10 +69,21 @@
           <span>Fin <b id="out-t">0:00.0</b></span>
           <span>Durée <b id="sel-t">0:00.0</b></span>
           <span class="grow"></span>
-          <span class="keys">Espace · ←/→ ±5 s · ,/. image · I/O début/fin</span>
+          <span class="keys">Espace · J/K/L · I/O début/fin · N/P repères · Entrée segment</span>
+          <button class="btn icon sm" id="help" title="Raccourcis (H)">?</button>
         </div>
       </div>
       <aside class="ed-panel">
+        <h3>Repères <span id="mk-n"></span></h3>
+        <div class="row2"><button class="btn sm" id="mk-prev" title="Repère précédent (P)">◀ Précédent</button><button class="btn sm" id="mk-next" title="Repère suivant (N)">Suivant ▶</button></div>
+        <button class="btn sm" id="mk-add" title="Poser un repère à la tête de lecture (M)">+ Repère ici</button>
+        <div class="rows" id="mk-list"></div>
+        <h3>Segments</h3>
+        <button class="btn sm" id="seg-add" title="Ajouter la sélection début/fin (Entrée)">+ Ajouter le segment</button>
+        <div class="rows" id="seg-list"></div>
+        <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un seul clip</label>
+        <h3 id="tr-h" hidden>Pistes audio</h3>
+        <div class="chips" id="tracks" hidden></div>
         <h3>Recadrage</h3>
         <label class="chk"><input type="checkbox" id="crop-on"> Recadrer</label>
         <div class="seg" id="ratios">
@@ -99,14 +111,25 @@
           <input type="range" name="quality" min="18" max="45" step="1">
           <span class="scale"><span>Max</span><span>Légère</span></span></label>
         <label>Micro<select name="mic"><option value="">Aucun</option></select></label>
+        <p class="note">Pistes audio séparées : Tout, Jeu, Discord, Micro. Tu choisis lesquelles garder à l'export.</p>
       </fieldset>
-      <fieldset><legend>Clips</legend>
-        <label>Raccourci clip<input class="hk" name="clipHotkey" readonly></label>
-        <label>Secondes avant<input type="number" name="clipBefore" min="1" max="600"></label>
-        <label>Secondes après<input type="number" name="clipAfter" min="0" max="600"></label>
+      <fieldset><legend>Raccourcis</legend>
+        <label>Marqueur<span class="hk-row"><input class="hk" name="markerHotkey" readonly placeholder="Désactivé"><button type="button" class="btn icon hk-x" title="Désactiver">✕</button></span></label>
+        <p class="note">Marqueur : pose un repère sans rien couper. Tu iras de repère en repère dans l'éditeur.</p>
+        <label>Clip instantané<span class="hk-row"><input class="hk" name="clipHotkey" readonly placeholder="Désactivé"><button type="button" class="btn icon hk-x" title="Désactiver">✕</button></span></label>
+        <p class="note">Clip : crée tout de suite un clip, selon le mode choisi plus bas.</p>
+        <label>Enregistrement manuel<span class="hk-row"><input class="hk" name="recordHotkey" readonly placeholder="Désactivé"><button type="button" class="btn icon hk-x" title="Désactiver">✕</button></span></label>
+        <p class="note">Enregistrer : démarre ou arrête l'enregistrement à la main.</p>
+      </fieldset>
+      <fieldset><legend>Clips instantanés</legend>
+        <label>Mode du raccourci clip<select name="clipMode"><option value="last">Garder les dernières secondes (1 appui)</option><option value="startstop">Début puis fin (2 appuis)</option></select></label>
+        <label class="m-last">Secondes avant<input type="number" name="clipBefore" min="1" max="600"></label>
+        <label class="m-last">Secondes après<input type="number" name="clipAfter" min="0" max="600"></label>
+        <label class="m-ss">Secondes ajoutées avant le 1er appui<input type="number" name="clipPreroll" min="0" max="600"></label>
+        <p class="note m-ss">1er appui : le clip commence (avec ces secondes en plus). 2e appui : il s'arrête. Sinon il se ferme à la fin de la session.</p>
+        <p class="note">Avant/après servent aussi à la sélection autour d'un repère dans l'éditeur.</p>
       </fieldset>
       <fieldset><legend>Détection</legend>
-        <label>Raccourci enregistrement manuel<input class="hk" name="recordHotkey" readonly></label>
         <p class="note">Clippy enregistre automatiquement toute application plein écran ou fenêtrée sans bordure qui n'est pas dans la liste noire (navigateurs, lecteurs vidéo…). Ajoute ici les jeux fenêtrés à toujours enregistrer.</p>
         <label>Toujours enregistrer (un .exe par ligne)<textarea name="whitelist" rows="4" placeholder="GTA5.exe" spellcheck="false"></textarea></label>
         <label>Ne jamais enregistrer (un .exe par ligne)<textarea name="blacklist" rows="4" placeholder="chrome.exe" spellcheck="false"></textarea></label>
@@ -117,7 +140,7 @@
         <p class="note">Au-delà, les sessions les plus anciennes sont supprimées. Les clips ne sont jamais supprimés automatiquement.</p>
       </fieldset>
       <fieldset><legend>Système</legend>
-        <label class="chk"><input type="checkbox" name="autostart"> Lancer au démarrage de Windows</label>
+        <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>
         <label class="chk"><input type="checkbox" name="sounds"> Sons de confirmation</label>
         <details><summary>Avancé</summary>
           <label>Encodeur<input name="encoder" spellcheck="false"></label>
@@ -133,6 +156,23 @@
   <form method="dialog">
     <p id="modal-text"></p>
     <div class="row-end"><button class="btn" value="">Annuler</button><button class="btn danger" value="ok">Supprimer</button></div>
+  </form>
+</dialog>
+<dialog id="help-dlg">
+  <form method="dialog">
+    <h2>Raccourcis de l'éditeur</h2>
+    <dl class="keys-list">
+      <dt>Espace / K</dt><dd>Lecture / pause</dd>
+      <dt>J / L</dt><dd>Reculer / avancer de 10 s</dd>
+      <dt>← / →</dt><dd>Reculer / avancer de 5 s</dd>
+      <dt>, / .</dt><dd>Image précédente / suivante</dd>
+      <dt>I / O</dt><dd>Début / fin de la sélection</dd>
+      <dt>P / N</dt><dd>Repère précédent / suivant</dd>
+      <dt>M</dt><dd>Poser un repère ici</dd>
+      <dt>Entrée</dt><dd>Ajouter la sélection aux segments</dd>
+      <dt>H</dt><dd>Afficher cette aide</dd>
+    </dl>
+    <div class="row-end"><button class="btn">Fermer</button></div>
   </form>
 </dialog>
 <div id="toasts"></div>

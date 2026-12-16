@@ -75,6 +75,26 @@ pub fn exe_name(pid: u32) -> Option<String> {
     }
 }
 
+/// PID du process racine d'une appli multi-process (ex. Discord), pour capturer son son.
+pub fn root_process(names: &[&str]) -> Option<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    let mut procs = vec![];
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut e).is_ok();
+        while ok {
+            let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            procs.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..len])));
+            ok = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    let is = |n: &str| names.iter().any(|x| x.eq_ignore_ascii_case(n));
+    let ours: Vec<_> = procs.iter().filter(|p| is(&p.2)).collect();
+    ours.iter().find(|p| !ours.iter().any(|q| q.0 == p.1)).map(|p| p.0)
+}
+
 pub fn process_alive(pid: u32) -> bool {
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
@@ -131,16 +151,16 @@ pub fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     Some((mods, vk?))
 }
 
-pub const HOTKEY_CLIP: i32 = 1;
-pub const HOTKEY_RECORD: i32 = 2;
+pub const HOTKEY_MARKER: i32 = 1;
+pub const HOTKEY_CLIP: i32 = 2;
+pub const HOTKEY_RECORD: i32 = 3;
 
 /// Fil des raccourcis globaux. `reload` est appelé à chaque WM_APP pour relire les touches.
-pub fn hotkey_loop(keys: impl Fn() -> (String, String), on_hotkey: impl Fn(i32), thread_id: &std::sync::atomic::AtomicU32) {
+pub fn hotkey_loop(keys: impl Fn() -> [String; 3], on_hotkey: impl Fn(i32), thread_id: &std::sync::atomic::AtomicU32) {
     unsafe {
         thread_id.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
         let register = || {
-            let (clip, rec) = keys();
-            for (id, k) in [(HOTKEY_CLIP, clip), (HOTKEY_RECORD, rec)] {
+            for (id, k) in [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD].into_iter().zip(keys()) {
                 let _ = UnregisterHotKey(None, id);
                 if let Some((m, vk)) = parse_hotkey(&k) {
                     let _ = RegisterHotKey(None, id, m, vk);

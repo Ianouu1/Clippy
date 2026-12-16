@@ -1,0 +1,167 @@
+//! Son : une capture WASAPI par source (PC entier, jeu, Discord, micro), envoyées à ffmpeg
+//! en un seul flux 8 canaux (4 pistes stéréo) calé sur l'horloge.
+use std::collections::VecDeque;
+use std::io::Write;
+use std::process::ChildStdin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use wasapi::{initialize_mta, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+
+pub const RATE: usize = 48000;
+/// Ordre des pistes dans le fichier. La 0 (tout + micro) est celle que lisent tous les lecteurs.
+pub const TRACKS: [&str; 4] = ["Tout", "Jeu", "Discord", "Micro"];
+pub const CHANNELS: usize = TRACKS.len() * 2;
+
+type Buf = Arc<Mutex<VecDeque<f32>>>;
+
+enum Source {
+    System,
+    App(u32),
+    Mic(String),
+}
+
+/// Capture une source en stéréo 48 kHz f32 dans `buf`. Toute erreur = piste muette, jamais d'arrêt de l'enregistrement.
+fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let _ = initialize_mta();
+        let fmt = WaveFormat::new(32, 32, SampleType::Float, RATE, 2, None);
+        let mut client = match &src {
+            Source::System => DeviceEnumerator::new()?.get_default_device(Direction::Render)?.get_iaudioclient()?,
+            Source::App(pid) => AudioClient::new_application_loopback_client(*pid, true)?,
+            Source::Mic(name) => {
+                let e = DeviceEnumerator::new()?;
+                let named = (name != "default")
+                    .then(|| e.get_device_collection(Direction::Capture).ok())
+                    .flatten()
+                    .and_then(|c| c.into_iter().flatten().find(|d| d.get_friendlyname().ok().as_deref() == Some(name.as_str())));
+                match named {
+                    Some(d) => d,
+                    None => e.get_default_device(Direction::Capture)?,
+                }
+                .get_iaudioclient()?
+            }
+        };
+        let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
+        client.initialize_client(&fmt, Direction::Capture, mode, None)?;
+        let event = client.set_get_eventhandle()?;
+        let cap = client.get_audiocaptureclient()?;
+        client.start_stream()?;
+        let mut raw: VecDeque<u8> = VecDeque::new();
+        while !stop.load(Ordering::Relaxed) {
+            if event.wait_for_event(200).is_err() {
+                continue; // rien ne joue
+            }
+            while cap.get_next_packet_size()?.unwrap_or(0) > 0 {
+                cap.read_from_device_to_deque(&mut raw)?;
+            }
+            let n = raw.len() / 4 * 4;
+            let mut b = buf.lock().unwrap();
+            let bytes: Vec<u8> = raw.drain(..n).collect();
+            b.extend(bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+            let max = RATE * 2 * 2; // 2 s : au-delà, la sortie ne suit plus, on jette
+            if b.len() > max {
+                let excess = b.len() - max;
+                b.drain(..excess);
+            }
+        }
+        let _ = client.stop_stream();
+        Ok(())
+    };
+    if let Err(e) = run() {
+        eprintln!("capture audio : {e}");
+    }
+}
+
+pub struct Audio {
+    stop: Arc<AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Audio {
+    /// `t0` est fixé quand ffmpeg commence à lire le son, c.-à-d. au début de la vidéo : sert aux marqueurs.
+    pub fn start(out: ChildStdin, game_pid: Option<u32>, discord_pid: Option<u32>, mic: &str, t0: Arc<OnceLock<Instant>>) -> Audio {
+        let stop = Arc::new(AtomicBool::new(false));
+        let bufs: Vec<Buf> = (0..TRACKS.len()).map(|_| Buf::default()).collect();
+        let mut threads = vec![];
+        let sources = [
+            Some(Source::System),
+            game_pid.map(Source::App),
+            discord_pid.map(Source::App),
+            (!mic.is_empty()).then(|| Source::Mic(mic.to_string())),
+        ];
+        for (i, src) in sources.into_iter().enumerate() {
+            if let Some(src) = src {
+                let (b, s) = (bufs[i].clone(), stop.clone());
+                threads.push(std::thread::spawn(move || capture(src, b, s)));
+            }
+        }
+        let s = stop.clone();
+        threads.push(std::thread::spawn(move || pump(out, bufs, s, t0)));
+        Audio { stop, threads }
+    }
+
+    pub fn stop(self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.threads.into_iter().for_each(|t| drop(t.join()));
+    }
+}
+
+/// Écrit les 4 pistes entrelacées à la cadence de l'horloge : comble les silences, rogne la dérive.
+fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<OnceLock<Instant>>) {
+    let lag = RATE / 10; // on reste 100 ms derrière le direct pour laisser arriver les paquets
+    // Premier bloc : l'écriture bloque tant que ffmpeg n'a pas fini d'ouvrir la capture vidéo.
+    let prime = lag;
+    let zeros = vec![0u8; prime * CHANNELS * 4];
+    if out.write_all(&zeros).is_err() {
+        return;
+    }
+    let start = Instant::now() - Duration::from_millis(100);
+    let _ = t0.set(start);
+    let mut written = prime;
+    let mut frame = vec![0f32; CHANNELS];
+    let mut bytes: Vec<u8> = Vec::new();
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(10));
+        let target = (start.elapsed().as_secs_f64() * RATE as f64) as usize;
+        let n = target.saturating_sub(lag + written);
+        if n == 0 {
+            continue;
+        }
+        let mut locked: Vec<_> = bufs.iter().map(|b| b.lock().unwrap()).collect();
+        bytes.clear();
+        bytes.reserve(n * CHANNELS * 4);
+        for _ in 0..n {
+            for (t, b) in locked.iter_mut().enumerate() {
+                frame[t * 2] = b.pop_front().unwrap_or(0.0);
+                frame[t * 2 + 1] = b.pop_front().unwrap_or(0.0);
+            }
+            // Piste 0 = son du PC + micro.
+            frame[0] = (frame[0] + frame[6]).clamp(-1.0, 1.0);
+            frame[1] = (frame[1] + frame[7]).clamp(-1.0, 1.0);
+            frame.iter().for_each(|s| bytes.extend_from_slice(&s.to_le_bytes()));
+        }
+        // Retard accumulé (horloge de la carte son plus rapide) : on garde au plus 100 ms d'avance.
+        for b in locked.iter_mut() {
+            if b.len() > lag * 2 * 2 {
+                let excess = b.len() - lag * 2;
+                b.drain(..excess);
+            }
+        }
+        drop(locked);
+        if out.write_all(&bytes).is_err() {
+            break;
+        }
+        written += n;
+    }
+    // `out` se ferme ici : avec -shortest, ffmpeg finalise proprement.
+}
+
+/// Noms des micros (WASAPI) pour les réglages.
+pub fn list_mics() -> Vec<String> {
+    let _ = initialize_mta();
+    DeviceEnumerator::new()
+        .and_then(|e| e.get_device_collection(Direction::Capture))
+        .map(|c| c.into_iter().flatten().filter_map(|d| d.get_friendlyname().ok()).collect())
+        .unwrap_or_default()
+}

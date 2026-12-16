@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod config;
 mod media;
 mod recorder;
@@ -52,14 +53,59 @@ fn toggle_recording(app: AppHandle, sh: Sh) -> Status {
 }
 
 #[tauri::command]
-async fn export_clip(app: AppHandle, sh: Sh<'_>, src: PathBuf, start: f64, end: f64, crop: Option<media::Crop>, mode: String, name: String) -> Result<PathBuf, String> {
+#[allow(clippy::too_many_arguments)]
+async fn export_clip(
+    app: AppHandle,
+    sh: Sh<'_>,
+    src: PathBuf,
+    ranges: Vec<(f64, f64)>,
+    merge: bool,
+    crop: Option<media::Crop>,
+    mode: String,
+    name: String,
+    tracks: Option<Vec<usize>>,
+) -> Result<Vec<PathBuf>, String> {
     let src = owned(&sh, &src)?;
     let cfg = sh.cfg();
-    let out = tauri::async_runtime::spawn_blocking(move || media::export(&cfg, &src, start, end, crop, &mode, &name))
-        .await
-        .map_err(|e| e.to_string())??;
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        let game = media::read_meta(&src).game;
+        let parts: Vec<_> = ranges.iter().map(|&(s, e)| (src.clone(), s, e)).collect();
+        let groups: Vec<Vec<_>> = if merge || parts.len() == 1 { vec![parts] } else { parts.into_iter().map(|p| vec![p]).collect() };
+        let n = groups.len();
+        groups
+            .into_iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let crop = crop.clone();
+                let name = if n > 1 && !name.is_empty() { format!("{name} {}", i + 1) } else { name.clone() };
+                media::export(&cfg, &g, crop, &mode, &name, tracks.as_deref(), &game)
+            })
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let _ = app.emit("media-changed", ());
     Ok(out)
+}
+
+#[tauri::command]
+fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>) -> Result<(), String> {
+    media::set_markers(&owned(&sh, &path)?, markers);
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct Track {
+    label: String,
+    path: PathBuf,
+}
+
+#[tauri::command]
+async fn audio_tracks(sh: Sh<'_>, path: PathBuf) -> Result<Vec<Track>, String> {
+    let path = owned(&sh, &path)?;
+    let cfg = sh.cfg();
+    let t = tauri::async_runtime::spawn_blocking(move || media::extract_tracks(&cfg, &path)).await.map_err(|e| e.to_string())?;
+    Ok(t.into_iter().map(|(label, path)| Track { label, path }).collect())
 }
 
 #[tauri::command]
@@ -105,9 +151,8 @@ fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
 }
 
 #[tauri::command]
-async fn list_mics(sh: Sh<'_>) -> Result<Vec<String>, String> {
-    let cfg = sh.cfg();
-    tauri::async_runtime::spawn_blocking(move || media::list_mics(&cfg)).await.map_err(|e| e.to_string())
+async fn list_mics() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(audio::list_mics).await.map_err(|e| e.to_string())
 }
 
 fn apply_autostart(on: bool) {
@@ -133,6 +178,7 @@ fn open_window(app: &AppHandle) {
         .title("Clippy")
         .inner_size(1200.0, 780.0)
         .min_inner_size(900.0, 600.0)
+        .focused(std::env::var_os("CLIPPY_NOFOCUS").is_none()) // tests : ne pas voler le focus au jeu
         .build();
 }
 
@@ -157,7 +203,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics
+            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, audio_tracks
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -182,6 +228,10 @@ fn main() {
                 })
                 .build(app)?;
             recorder::spawn(h.clone(), shared.clone());
+            #[cfg(debug_assertions)]
+            if std::env::args().any(|a| a == "--selftest") {
+                recorder::selftest(h.clone(), shared.clone());
+            }
             if !hidden {
                 open_window(&h);
             }

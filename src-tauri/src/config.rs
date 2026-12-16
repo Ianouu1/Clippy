@@ -5,10 +5,15 @@ use std::path::PathBuf;
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
     pub videos_dir: String,
+    /// Pose un repère, ne coupe rien. Chaîne vide = désactivé (vaut pour tous les raccourcis).
+    pub marker_hotkey: String,
     pub clip_hotkey: String,
     pub record_hotkey: String,
+    /// "last" : les dernières secondes ; "startstop" : 1er appui = début (avec pré-roll), 2e = fin.
+    pub clip_mode: String,
     pub clip_before: f64,
     pub clip_after: f64,
+    pub clip_preroll: f64,
     pub fps: u32,
     /// CQ de l'encodeur : plus bas = meilleure qualité, fichiers plus gros.
     pub quality: u32,
@@ -27,10 +32,13 @@ impl Default for Config {
         let videos = std::env::var("USERPROFILE").map(|p| format!("{p}\\Videos\\Clippy")).unwrap_or_else(|_| "C:\\Clippy".into());
         Config {
             videos_dir: videos,
-            clip_hotkey: "F8".into(),
-            record_hotkey: "F9".into(),
+            marker_hotkey: "F8".into(),
+            clip_hotkey: "Alt+F8".into(),
+            record_hotkey: "Alt+F9".into(),
+            clip_mode: "last".into(),
             clip_before: 30.0,
             clip_after: 5.0,
+            clip_preroll: 10.0,
             fps: 60,
             quality: 34,
             mic: String::new(),
@@ -76,6 +84,10 @@ impl Config {
     pub fn normalized(mut self) -> Config {
         self.clip_before = self.clip_before.clamp(1.0, 600.0);
         self.clip_after = self.clip_after.clamp(0.0, 120.0);
+        self.clip_preroll = self.clip_preroll.clamp(0.0, 120.0);
+        if self.clip_mode != "startstop" {
+            self.clip_mode = "last".into();
+        }
         self.fps = self.fps.clamp(15, 240);
         self.quality = self.quality.clamp(10, 51);
         self.max_storage_gb = self.max_storage_gb.max(1.0);

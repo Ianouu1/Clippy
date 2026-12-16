@@ -12,10 +12,19 @@ Enregistreur de parties + éditeur de clips pour Windows. Sans pub, sans compte,
   l'image ne quitte jamais le GPU. Son du PC via WASAPI loopback (+ micro optionnel), Opus 160 kb/s.
   Fichier `.webm` lu directement par l'interface. Mesuré sur GTA : ~1,6 % d'un cœur CPU, encodeur GPU 2 %,
   ~10 Mb/s (≈ 4,5 Go/h) en CQ 34, VMAF 88.
-- L'enregistrement s'arrête quand le process du jeu se ferme.
-- **F8** : marque un moment. À la fin de la partie, un clip `[moment − 30 s, moment + 5 s]` est découpé sans réencodage.
-- **F9** : démarre/arrête un enregistrement manuel (secours si un jeu n'est pas détecté).
-- **Interface** (Tauri/WebView2) : clips, sessions, éditeur (découpe, recadrage 16:9 / 9:16 / 1:1 / 4:5,
+- L'enregistrement s'arrête quand le process du jeu se ferme (Alt+F4 compris : la capture ne dépend pas du jeu).
+- **Pistes audio séparées** : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro.
+  À l'export on garde celles qu'on veut.
+- **F8 : repère.** Pose juste une marque ; dans l'éditeur on va de repère en repère (N / P) et on coupe soi-même.
+- **Alt+F8 : clip instantané**, mode « dernières secondes » (30 s avant, 5 s après) ou « début/fin »
+  (1er appui = début avec 10 s de pré-roll, 2e = fin ; un clip jamais fermé l'est en fin de partie).
+  Le clip est prêt quelques secondes après, découpé dans un tampon circulaire de segments de 4 s.
+- **Alt+F9** : démarre/arrête un enregistrement manuel. Chaque raccourci est modifiable ou désactivable.
+- **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,
+  les sessions interrompues (crash, PC éteint) sont réparées ; si ffmpeg meurt en pleine partie, une nouvelle
+  session repart toute seule.
+- **Interface** (Tauri/WebView2) : clips, sessions, éditeur (repères, segments multiples exportés à part ou fusionnés,
+  touches J/K/L, I/O, N/P/M, choix des pistes, découpe, recadrage 16:9 / 9:16 / 1:1 / 4:5,
   export rapide, H.264 compatible ou AV1 léger), réglages. Fermer la fenêtre la **détruit** : Clippy
   retombe à ~27 Mo dans la zone de notification.
 - Quota : au-delà de la limite (150 Go par défaut), les plus vieilles sessions sont supprimées. Jamais les clips.
