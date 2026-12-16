@@ -48,4 +48,4 @@ cargo tauri build
 
 Installeur : `src-tauri/target/release/bundle/nsis/Clippy_0.1.0_x64-setup.exe`.
 
-Copies prêtes à l'emploi dans `dist/` (`Clippy.exe` portable + installeur), mises à jour à chaque build commité.
+Copies prêtes à l'emploi dans `dist/` (`Clippy.exe` portable + installeur), hors git.

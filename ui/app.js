@@ -64,16 +64,25 @@ function show(view) {
 /* ---------- lists ---------- */
 const grid = $('#grid');
 
-// Edge print, as on a film rebate: game and length, the real info of the frame.
-const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
-<div class="edge"><span>${esc(m.game || '—')}</span><span>${m.recording ? '● REC' : m.duration ? fmtDur(m.duration) : ''}</span></div>
+const card = (m, i, hero) => `<article class="card${hero ? ' hero' : ''}${m.recording ? ' live' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
-${m.markers?.length ? `<span class="badge mk">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
+<span class="badge dur">${m.recording ? '● REC' : m.duration ? fmtDur(m.duration) : ''}</span>
+${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
-<div class="sub">${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
+<div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
 <div class="acts"><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
 </article>`;
+
+// Spotlight: the border light follows the pointer.
+grid.addEventListener('pointermove', e => {
+  const c = e.target.closest('.card');
+  if (!c) return;
+  const r = c.getBoundingClientRect();
+  c.style.setProperty('--mx', `${e.clientX - r.left}px`);
+  c.style.setProperty('--my', `${e.clientY - r.top}px`);
+  c.style.setProperty('--px', ((e.clientX - r.left) / r.width).toFixed(3));
+});
 
 const DAY = 86400000;
 const dayLabel = t => {
@@ -85,9 +94,9 @@ const dayLabel = t => {
 
 function renderList() {
   const kind = S.list, items = S[kind], q = S.q.toLowerCase();
-  $('#list-title').textContent = kind === 'clips' ? 'Clips' : 'Sessions';
   const n = items.length, total = items.reduce((a, m) => a + m.size, 0);
-  $('#list-info').textContent = `${n} ${kind === 'clips' ? 'clip' : 'session'}${n > 1 ? 's' : ''} · ${fmtSize(total)}`;
+  $('#list-title').innerHTML = `${kind === 'clips' ? 'Clips' : 'Sessions'}<sup>${n}</sup>`;
+  $('#list-info').textContent = `${fmtSize(total)} sur le disque`;
   let html = '', day = '';
   S.vis = [];
   items.forEach((m, i) => {
@@ -95,7 +104,7 @@ function renderList() {
     const d = dayLabel(m.modified);
     if (d !== day) { day = d; html += `<h4 class="day" data-day="${esc(d)}" title="Sélectionner la journée">${esc(d)}</h4>`; }
     S.vis.push(i);
-    html += card(m, i);
+    html += card(m, i, !q && S.vis.length === 1);
   });
   // Drop selected items that vanished (deleted elsewhere, renamed).
   const paths = new Set(items.map(m => m.path));
@@ -249,7 +258,7 @@ $('#rec-btn').addEventListener('click', async e => {
 
 const showHint = () => {
   const c = S.cfg || {};
-  $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]
+  $('#rec').title = $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]
     .filter(([k]) => c[k]).map(([k, l]) => `${c[k]} : ${l}`).join(' · ');
 };
 
@@ -695,18 +704,20 @@ const showClipMode = () => {
   for (const el of F.querySelectorAll('.m-last')) el.hidden = ss;
 };
 F.elements.clipMode.addEventListener('change', showClipMode);
-for (const b of F.querySelectorAll('.hk-x')) b.addEventListener('click', () => { b.previousElementSibling.value = ''; });
+for (const b of F.querySelectorAll('.hk-x')) b.addEventListener('click', () => { b.previousElementSibling.value = ''; saveCfg(); });
 
-F.addEventListener('submit', async e => {
-  e.preventDefault();
+async function saveCfg() {
   if (!S.cfg) return;
   const c = await call('set_config', { config: readForm() });
   if (!c) return;
   S.cfg = c;
   fillForm(c);
+  showClipMode();
   showHint();
-  toast('Réglages enregistrés');
-});
+  toast('Réglage enregistré');
+}
+F.addEventListener('submit', e => e.preventDefault());
+F.addEventListener('change', e => { if (!e.target.classList.contains('hk')) saveCfg(); });
 
 // Hotkey capture: focus the field, press a combo.
 for (const inp of F.querySelectorAll('.hk')) {
@@ -723,6 +734,7 @@ for (const inp of F.querySelectorAll('.hk')) {
     const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
     inp.value = [...mods, m[1] || m[3] || m[4]].join('+');
     inp.blur();
+    saveCfg();
   });
 }
 

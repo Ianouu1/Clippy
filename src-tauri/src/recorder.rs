@@ -66,6 +66,8 @@ pub struct Shared {
     pub rec: Mutex<Option<Rec>>,
     /// Jeu arrêté à la main : on ne le relance pas automatiquement, mais « Reprendre » le relance.
     ignored: Mutex<Option<win::Foreground>>,
+    /// Dernier jeu / dernière fenêtre vus au premier plan : cible du bouton Enregistrer cliqué depuis Clippy.
+    last: Mutex<(Option<win::Foreground>, Option<win::Foreground>)>,
     pub hotkey_thread: AtomicU32,
 }
 
@@ -81,7 +83,7 @@ pub struct Status {
 
 impl Shared {
     pub fn new(cfg: Config) -> Arc<Shared> {
-        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), hotkey_thread: AtomicU32::new(0) })
+        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), last: Mutex::new((None, None)), hotkey_thread: AtomicU32::new(0) })
     }
 
     pub fn cfg(&self) -> Config {
@@ -171,6 +173,13 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         return;
     }
     let fg = win::foreground();
+    if let Some(f) = &fg {
+        let mut last = sh.last.lock().unwrap();
+        if win::is_game(f, &cfg) {
+            last.0 = Some(f.clone());
+        }
+        last.1 = Some(f.clone());
+    }
     let ignored = sh.ignored.lock().unwrap().as_ref().map(|f| f.pid);
     match fg.filter(|f| win::is_game(f, &cfg) && Some(f.pid) != ignored) {
         // Deux coups d'œil d'affilée sur le même jeu : évite de démarrer sur un plein écran furtif.
@@ -202,7 +211,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
 fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     let cfg = sh.cfg();
     if id == win::HOTKEY_RECORD {
-        toggle(app, sh);
+        let _ = toggle(app, sh);
         return;
     }
     let mut guard = sh.rec.lock().unwrap();
@@ -258,8 +267,9 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     }
 }
 
-pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Status {
+pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
     let current = sh.rec.lock().unwrap().take();
+    let mut res = Ok(());
     match current {
         Some(rec) => {
             // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
@@ -269,29 +279,31 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Status {
         }
         None => {
             let cfg = sh.cfg();
-            // Jeu mis en pause encore lancé : on le reprend (sinon depuis la fenêtre Clippy on capturerait Clippy).
-            let paused = sh.ignored.lock().unwrap().take().filter(|f| f.pid != std::process::id() && win::process_alive(f.pid));
-            if let Some(mut f) = paused {
-                f.monitor = win::window_monitor(f.hwnd).unwrap_or(f.monitor);
-                match start(&cfg, &f, Some(f.pid)) {
-                    Ok(rec) => *sh.rec.lock().unwrap() = Some(rec),
-                    Err(e) => eprintln!("démarrage impossible : {e}"),
+            let alive = |f: &win::Foreground| win::process_alive(f.pid);
+            let paused = sh.ignored.lock().unwrap().take().filter(|f| f.pid != std::process::id() && alive(f));
+            let (last_game, last_any) = sh.last.lock().unwrap().clone();
+            // Cible : jeu en pause, sinon fenêtre au premier plan (raccourci en jeu), sinon (clic depuis Clippy,
+            // qui est alors au premier plan) le dernier jeu vu, puis la dernière fenêtre vue.
+            let target = paused.map(|f| (f, true)).or_else(|| win::foreground().map(|f| (f, false)))
+                .or_else(|| last_game.filter(alive).map(|f| (f, true)))
+                .or_else(|| last_any.filter(alive).map(|f| (f, false)));
+            res = match target {
+                Some((mut f, auto)) => {
+                    f.monitor = win::window_monitor(f.hwnd).unwrap_or(f.monitor);
+                    let pid = (auto || win::is_game(&f, &cfg)).then_some(f.pid);
+                    start(&cfg, &f, pid).map(|rec| *sh.rec.lock().unwrap() = Some(rec)).map_err(|e| format!("Démarrage impossible : {e}"))
                 }
-            } else if let Some(f) = win::foreground() {
-                match start(&cfg, &f, None) {
-                    Ok(rec) => *sh.rec.lock().unwrap() = Some(rec),
-                    Err(e) => eprintln!("démarrage impossible : {e}"),
-                }
-            }
+                None => Err("Aucun jeu trouvé : lance ton jeu, puis réessaie (ou utilise le raccourci en jeu).".into()),
+            };
         }
     }
     if sh.cfg().sounds {
-        win::beep(true);
+        win::beep(res.is_ok());
     }
     let st = sh.status();
     let _ = app.emit("status", st.clone());
     let _ = app.emit("media-changed", ());
-    st
+    res.map(|_| st)
 }
 
 /// Un tampon par session : deux captures peuvent se chevaucher une seconde lors d'un changement d'écran.
@@ -478,14 +490,14 @@ pub fn selftest(app: AppHandle, sh: Arc<Shared>) {
     std::thread::spawn(move || {
         let step = |s| std::thread::sleep(Duration::from_secs(s));
         step(1);
-        toggle(&app, &sh);
+        let _ = toggle(&app, &sh);
         step(8);
         on_hotkey(&app, &sh, win::HOTKEY_MARKER);
         step(4);
         on_hotkey(&app, &sh, win::HOTKEY_CLIP);
         step(12);
         eprintln!("selftest: instant clips {:?}", std::fs::read_dir(sh.cfg().clips_dir()).map(|d| d.count()));
-        toggle(&app, &sh);
+        let _ = toggle(&app, &sh);
         while sh.rec.lock().unwrap().is_some() {
             step(1);
         }
@@ -507,7 +519,7 @@ pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
         let fg = win::Foreground { hwnd, pid, exe: "test.exe".into(), monitor, fullscreen: true };
         *sh.rec.lock().unwrap() = Some(start(&sh.cfg(), &fg, Some(pid)).unwrap());
         std::thread::sleep(Duration::from_secs(20));
-        toggle(&app, &sh);
+        let _ = toggle(&app, &sh);
         std::thread::sleep(Duration::from_secs(10));
         eprintln!("selftest: done");
         app.exit(0);

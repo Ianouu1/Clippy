@@ -48,7 +48,7 @@ fn status(sh: Sh) -> Status {
 }
 
 #[tauri::command]
-fn toggle_recording(app: AppHandle, sh: Sh) -> Status {
+fn toggle_recording(app: AppHandle, sh: Sh) -> Result<Status, String> {
     recorder::toggle(&app, &sh)
 }
 
