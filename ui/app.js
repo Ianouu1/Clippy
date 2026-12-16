@@ -164,7 +164,7 @@ $('#rec-btn').addEventListener('click', async e => {
 
 const showHint = () => {
   const c = S.cfg || {};
-  $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['recordHotkey', 'enregistrer']]
+  $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]
     .filter(([k]) => c[k]).map(([k, l]) => `${c[k]} : ${l}`).join(' · ');
 };
 
@@ -626,13 +626,15 @@ F.addEventListener('submit', async e => {
 // Hotkey capture: focus the field, press a combo.
 for (const inp of F.querySelectorAll('.hk')) {
   inp.addEventListener('focus', () => { inp.dataset.old = inp.value; inp.value = ''; inp.placeholder = 'Appuie sur une touche…'; });
-  inp.addEventListener('blur', () => { if (!inp.value) inp.value = inp.dataset.old || ''; inp.placeholder = 'Désactivé'; });
+  const ph = inp.placeholder;
+  inp.addEventListener('blur', () => { if (!inp.value) inp.value = inp.dataset.old || ''; inp.placeholder = ph; });
   inp.addEventListener('keydown', e => {
     if (e.key === 'Tab') return;
     e.preventDefault();
     if (e.key === 'Escape') return inp.blur();
-    const m = /^(?:(F(\d{1,2}))|Key([A-Z])|Digit(\d))$/.exec(e.code);
+    const m = /^(?:(F(\d{1,2}))|Key([A-Z])|Digit(\d)|Numpad(\d))$/.exec(e.code);
     if (!m || (m[2] && (+m[2] < 1 || +m[2] > 24))) return;
+    if (m[5]) m[1] = 'Num' + m[5];
     const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
     inp.value = [...mods, m[1] || m[3] || m[4]].join('+');
     inp.blur();

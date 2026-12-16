@@ -232,6 +232,10 @@ fn main() {
             if std::env::args().any(|a| a == "--selftest") {
                 recorder::selftest(h.clone(), shared.clone());
             }
+            #[cfg(debug_assertions)]
+            if let Some(hwnd) = std::env::var("CLIPPY_TEST_HWND").ok().and_then(|v| v.parse().ok()) {
+                recorder::selftest_follow(h.clone(), shared.clone(), hwnd);
+            }
             if !hidden {
                 open_window(&h);
             }

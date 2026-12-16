@@ -18,7 +18,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostThreadMessageW, MB_ICONHAND, MB_OK, MSG, WM_APP, WM_HOTKEY,
 };
 
+#[derive(Clone)]
 pub struct Foreground {
+    pub hwnd: isize,
     pub pid: u32,
     pub exe: String,
     pub monitor: RECT,
@@ -51,7 +53,7 @@ pub fn foreground() -> Option<Foreground> {
         // Plein écran ou fenêtré sans bordure : la fenêtre couvre tout l'écran.
         let covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
         let exclusive = SHQueryUserNotificationState().map(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN).unwrap_or(false);
-        Some(Foreground { pid, exe: exe_name(pid).unwrap_or_default(), monitor: m, fullscreen: covers || exclusive })
+        Some(Foreground { hwnd: hwnd.0 as isize, pid, exe: exe_name(pid).unwrap_or_default(), monitor: m, fullscreen: covers || exclusive })
     }
 }
 
@@ -93,6 +95,19 @@ pub fn root_process(names: &[&str]) -> Option<u32> {
     let is = |n: &str| names.iter().any(|x| x.eq_ignore_ascii_case(n));
     let ours: Vec<_> = procs.iter().filter(|p| is(&p.2)).collect();
     ours.iter().find(|p| !ours.iter().any(|q| q.0 == p.1)).map(|p| p.0)
+}
+
+/// Écran actuel d'une fenêtre ; None si elle a disparu ou est réduite (on ne bascule pas pour ça).
+pub fn window_monitor(hwnd: isize) -> Option<RECT> {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
+    unsafe {
+        let h = windows::Win32::Foundation::HWND(hwnd as *mut _);
+        if !IsWindow(Some(h)).as_bool() || IsIconic(h).as_bool() {
+            return None;
+        }
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool().then_some(mi.rcMonitor)
+    }
 }
 
 pub fn process_alive(pid: u32) -> bool {
@@ -140,6 +155,7 @@ pub fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
             "ALT" => mods |= MOD_ALT,
             "SHIFT" | "MAJ" => mods |= MOD_SHIFT,
             "WIN" => mods |= MOD_WIN,
+            k if k.len() == 4 && k.starts_with("NUM") => vk = Some(0x60 + k[3..].parse::<u32>().ok()?), // pavé num (Verr Num actif)
             k if k.len() > 1 && k.starts_with('F') => {
                 let n: u32 = k[1..].parse().ok().filter(|n| (1..=24).contains(n))?;
                 vk = Some(0x6F + n);
@@ -154,13 +170,14 @@ pub fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
 pub const HOTKEY_MARKER: i32 = 1;
 pub const HOTKEY_CLIP: i32 = 2;
 pub const HOTKEY_RECORD: i32 = 3;
+pub const HOTKEY_CLIP_END: i32 = 4;
 
 /// Fil des raccourcis globaux. `reload` est appelé à chaque WM_APP pour relire les touches.
-pub fn hotkey_loop(keys: impl Fn() -> [String; 3], on_hotkey: impl Fn(i32), thread_id: &std::sync::atomic::AtomicU32) {
+pub fn hotkey_loop(keys: impl Fn() -> [String; 4], on_hotkey: impl Fn(i32), thread_id: &std::sync::atomic::AtomicU32) {
     unsafe {
         thread_id.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
         let register = || {
-            for (id, k) in [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD].into_iter().zip(keys()) {
+            for (id, k) in [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END].into_iter().zip(keys()) {
                 let _ = UnregisterHotKey(None, id);
                 if let Some((m, vk)) = parse_hotkey(&k) {
                     let _ = RegisterHotKey(None, id, m, vk);
@@ -202,5 +219,6 @@ mod tests {
         assert_eq!(m, MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT);
         assert!(parse_hotkey("Alt+").is_none());
         assert!(parse_hotkey("F25").is_none());
+        assert_eq!(parse_hotkey("Alt+Num2").unwrap(), (MOD_NOREPEAT | MOD_ALT, 0x62));
     }
 }

@@ -12,12 +12,15 @@ Enregistreur de parties + éditeur de clips pour Windows. Sans pub, sans compte,
   l'image ne quitte jamais le GPU. Son du PC via WASAPI loopback (+ micro optionnel), Opus 160 kb/s.
   Fichier `.webm` lu directement par l'interface. Mesuré sur GTA : ~1,6 % d'un cœur CPU, encodeur GPU 2 %,
   ~10 Mb/s (≈ 4,5 Go/h) en CQ 34, VMAF 88.
+- **Changement d'écran** : si la fenêtre du jeu passe sur un autre écran (ex. écran → télé), la capture bascule
+  dessus en ~4 s (nouvelle session à la suite, sans trou).
 - L'enregistrement s'arrête quand le process du jeu se ferme (Alt+F4 compris : la capture ne dépend pas du jeu).
 - **Pistes audio séparées** : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro.
   À l'export on garde celles qu'on veut.
 - **F8 : repère.** Pose juste une marque ; dans l'éditeur on va de repère en repère (N / P) et on coupe soi-même.
 - **Alt+F8 : clip instantané**, mode « dernières secondes » (30 s avant, 5 s après) ou « début/fin »
-  (1er appui = début avec 10 s de pré-roll, 2e = fin ; un clip jamais fermé l'est en fin de partie).
+  (1er appui = début avec 10 s de pré-roll, 2e = fin, ou deux touches séparées ex. Alt+Num1 / Alt+Num2 ;
+  un clip jamais fermé l'est en fin de partie).
   Le clip est prêt quelques secondes après, découpé dans un tampon circulaire de segments de 4 s.
 - **Alt+F9** : démarre/arrête un enregistrement manuel. Chaque raccourci est modifiable ou désactivable.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,

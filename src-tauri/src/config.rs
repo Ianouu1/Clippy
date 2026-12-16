@@ -8,6 +8,8 @@ pub struct Config {
     /// Pose un repère, ne coupe rien. Chaîne vide = désactivé (vaut pour tous les raccourcis).
     pub marker_hotkey: String,
     pub clip_hotkey: String,
+    /// Mode début/fin : touche de fin séparée ; vide = la touche de clip fait les deux.
+    pub clip_end_hotkey: String,
     pub record_hotkey: String,
     /// "last" : les dernières secondes ; "startstop" : 1er appui = début (avec pré-roll), 2e = fin.
     pub clip_mode: String,
@@ -34,6 +36,7 @@ impl Default for Config {
             videos_dir: videos,
             marker_hotkey: "F8".into(),
             clip_hotkey: "Alt+F8".into(),
+            clip_end_hotkey: String::new(),
             record_hotkey: "Alt+F9".into(),
             clip_mode: "last".into(),
             clip_before: 30.0,

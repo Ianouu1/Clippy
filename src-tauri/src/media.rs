@@ -209,6 +209,12 @@ pub fn repair(cfg: &Config, path: &Path) {
 
 /// Au démarrage : répare les sessions restées "en cours" (Clippy ou le PC coupés pendant l'enregistrement).
 pub fn repair_all(cfg: &Config) -> usize {
+    // Tampons de clips laissés par une session coupée net.
+    for d in std::fs::read_dir(cfg.sessions_dir().join(".clippy")).into_iter().flatten().flatten() {
+        if d.file_name().to_string_lossy().starts_with("ring") {
+            let _ = std::fs::remove_dir_all(d.path());
+        }
+    }
     let todo: Vec<_> = list_dir(&cfg.sessions_dir(), None).into_iter().filter(|m| !side(&m.path, "json").exists() || !read_meta(&m.path).complete).collect();
     for m in &todo {
         let mut meta = read_meta(&m.path);

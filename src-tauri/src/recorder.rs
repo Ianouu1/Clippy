@@ -45,6 +45,9 @@ pub struct Rec {
     /// None = enregistrement manuel (arrêté seulement à la main).
     pid: Option<u32>,
     game: String,
+    /// Fenêtre suivie et écran capturé ; `moved_to` = nouvel écran vu une fois (on attend confirmation).
+    fg: win::Foreground,
+    moved_to: Option<windows::Win32::Foundation::RECT>,
 }
 
 impl Rec {
@@ -106,7 +109,7 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
         std::thread::spawn(move || {
             let keys = || {
                 let c = sh.cfg();
-                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey]
+                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey, c.clip_end_hotkey]
             };
             win::hotkey_loop(keys, |id| on_hotkey(&app, &sh, id), &sh.hotkey_thread);
         });
@@ -140,6 +143,25 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
             drop(guard);
             let _ = app.emit("status", sh.status());
             finish(app, sh, rec);
+            return;
+        }
+        // Le jeu a changé d'écran (ex. écran -> télé) : nouvelle capture sur le bon écran, deux fois de suite pour ignorer un glissé.
+        let now_on = rec.pid.and_then(|_| win::window_monitor(rec.fg.hwnd)).filter(|m| *m != rec.fg.monitor);
+        if now_on.is_some() && now_on == rec.moved_to {
+            let mut fg = rec.fg.clone();
+            fg.monitor = now_on.unwrap();
+            match start(&cfg, &fg, rec.pid) {
+                Ok(new) => {
+                    let old = std::mem::replace(rec, new);
+                    drop(guard);
+                    let _ = app.emit("media-changed", ());
+                    let (app, sh) = (app.clone(), sh.clone());
+                    std::thread::spawn(move || finish(&app, &sh, old));
+                }
+                Err(e) => eprintln!("changement d'écran : {e}"),
+            }
+        } else {
+            rec.moved_to = now_on;
         }
         return;
     }
@@ -184,17 +206,33 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
         return;
     };
     let t = rec.now();
+    let startstop = cfg.clip_mode == "startstop";
+    if id == win::HOTKEY_CLIP_END && (!startstop || rec.open_clip.is_none()) {
+        if cfg.sounds {
+            win::beep(false);
+        }
+        return;
+    }
     let range = if id == win::HOTKEY_MARKER {
         rec.markers.push(t);
         rec.save_meta(false, 0.0);
         None
-    } else if cfg.clip_mode == "startstop" {
-        match rec.open_clip.take() {
+    } else if startstop {
+        let separate_end = !cfg.clip_end_hotkey.is_empty();
+        match rec.open_clip {
+            // Touche de début (ou touche unique sans clip ouvert) : (re)démarre le clip avec le pré-roll.
             None => {
                 rec.open_clip = Some((t - cfg.clip_preroll).max(0.0));
                 None
             }
-            Some(s) => Some((s, t)),
+            Some(_) if separate_end && id == win::HOTKEY_CLIP => {
+                rec.open_clip = Some((t - cfg.clip_preroll).max(0.0));
+                None
+            }
+            Some(s) => {
+                rec.open_clip = None;
+                Some((s, t))
+            }
         }
     } else {
         Some(((t - cfg.clip_before).max(0.0), t + cfg.clip_after))
@@ -241,8 +279,13 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Status {
     st
 }
 
+/// Un tampon par session : deux captures peuvent se chevaucher une seconde lors d'un changement d'écran.
+fn ring_name(session: &Path) -> String {
+    format!("ring {}", session.file_stem().unwrap_or_default().to_string_lossy())
+}
+
 fn ring_dir(session: &Path) -> PathBuf {
-    session.parent().unwrap_or(Path::new(".")).join(".clippy").join("ring")
+    session.parent().unwrap_or(Path::new(".")).join(".clippy").join(ring_name(session))
 }
 
 fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Result<Rec> {
@@ -261,9 +304,10 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
     // Le tampon couvre au moins 2 min : clips "dernières secondes" et la plupart des clips début/fin.
     let cover = (cfg.clip_before + cfg.clip_after).max(120.0) + 4.0 * SEGMENT;
     let wrap = (cover / SEGMENT).ceil() as u32;
+    let rn = ring_name(&path);
     let tee = format!(
-        "[f=webm]{file}|[f=segment:onfail=ignore:segment_time={SEGMENT}:segment_wrap={wrap}:segment_list=.clippy/ring/ring.csv:\
-         segment_list_type=csv:segment_list_size={wrap}:reset_timestamps=1:segment_format=webm].clippy/ring/r%03d.webm"
+        "[f=webm]{file}|[f=segment:onfail=ignore:segment_time={SEGMENT}:segment_wrap={wrap}:segment_list=.clippy/{rn}/ring.csv:\
+         segment_list_type=csv:segment_list_size={wrap}:reset_timestamps=1:segment_format=webm].clippy/{rn}/r%03d.webm"
     );
     let gop = (cfg.fps * 2).to_string();
     let mut cmd = Command::new(&cfg.ffmpeg);
@@ -315,6 +359,8 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
         ended: Arc::default(),
         pid,
         game,
+        fg: fg.clone(),
+        moved_to: None,
     };
     rec.save_meta(false, 0.0);
     Ok(rec)
@@ -425,6 +471,25 @@ pub fn selftest(app: AppHandle, sh: Arc<Shared>) {
             step(1);
         }
         step(15);
+        eprintln!("selftest: done");
+        app.exit(0);
+    });
+}
+
+/// Autotest changement d'écran (build debug) : suit la fenêtre CLIPPY_TEST_HWND comme un jeu pendant 20 s.
+#[cfg(debug_assertions)]
+pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
+    std::thread::spawn(move || {
+        let monitor = win::window_monitor(hwnd).expect("fenêtre de test");
+        let mut pid = 0;
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(windows::Win32::Foundation::HWND(hwnd as *mut _), Some(&mut pid));
+        }
+        let fg = win::Foreground { hwnd, pid, exe: "test.exe".into(), monitor, fullscreen: true };
+        *sh.rec.lock().unwrap() = Some(start(&sh.cfg(), &fg, Some(pid)).unwrap());
+        std::thread::sleep(Duration::from_secs(20));
+        toggle(&app, &sh);
+        std::thread::sleep(Duration::from_secs(10));
         eprintln!("selftest: done");
         app.exit(0);
     });

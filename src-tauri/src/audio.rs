@@ -21,7 +21,7 @@ enum Source {
     Mic(String),
 }
 
-/// Capture une source en stéréo 48 kHz f32 dans `buf`. Toute erreur = piste muette, jamais d'arrêt de l'enregistrement.
+/// Capture une source en stéréo 48 kHz f32 dans `buf`. Une erreur ne coupe jamais l'enregistrement.
 fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
         let _ = initialize_mta();
@@ -68,8 +68,17 @@ fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
         let _ = client.stop_stream();
         Ok(())
     };
-    if let Err(e) = run() {
-        eprintln!("capture audio : {e}");
+    // Échec (appli pas encore prête, casque débranché, périphérique changé) : on réessaie tant que ça enregistre.
+    while !stop.load(Ordering::Relaxed) {
+        if let Err(e) = run() {
+            eprintln!("capture audio : {e}");
+        }
+        for _ in 0..25 {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }
 
