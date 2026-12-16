@@ -89,6 +89,13 @@ async fn export_clip(
 }
 
 #[tauri::command]
+fn set_favorite(app: AppHandle, sh: Sh, path: PathBuf, on: bool) -> Result<(), String> {
+    media::set_favorite(&owned(&sh, &path)?, on);
+    let _ = app.emit("media-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
 fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>) -> Result<(), String> {
     media::set_markers(&owned(&sh, &path)?, markers);
     Ok(())
@@ -203,7 +210,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, audio_tracks
+            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks
         ])
         .setup(move |app| {
             let h = app.handle().clone();

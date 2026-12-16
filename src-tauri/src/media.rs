@@ -17,11 +17,13 @@ pub struct Meta {
     pub tracks: Vec<String>,
     /// false tant que l'enregistrement tourne : si on le retrouve ainsi au démarrage, il a été interrompu.
     pub complete: bool,
+    /// Favori : jamais supprimé par le nettoyage automatique (âge ou quota).
+    pub favorite: bool,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false }
     }
 }
 
@@ -37,6 +39,7 @@ pub struct Media {
     markers: Vec<f64>,
     game: String,
     tracks: Vec<String>,
+    favorite: bool,
     recording: bool,
 }
 
@@ -251,6 +254,12 @@ pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+pub fn set_favorite(path: &Path, on: bool) {
+    let mut m = read_meta(path);
+    m.favorite = on;
+    write_meta(path, &m);
+}
+
 pub fn set_markers(path: &Path, mut markers: Vec<f64>) {
     markers.retain(|m| m.is_finite() && *m >= 0.0);
     markers.sort_by(|a, b| a.total_cmp(b));
@@ -282,6 +291,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 markers: meta.markers,
                 game: meta.game,
                 tracks: meta.tracks,
+                favorite: meta.favorite,
                 recording: recording == Some(path.as_path()),
                 path,
             })
@@ -295,19 +305,44 @@ pub fn list(cfg: &Config, recording: Option<&Path>) -> (Vec<Media>, Vec<Media>) 
     (list_dir(&cfg.sessions_dir(), recording), list_dir(&cfg.clips_dir(), recording))
 }
 
-/// Supprime les sessions les plus anciennes au-delà de la limite. Les clips ne sont jamais touchés.
-pub fn enforce_quota(cfg: &Config, keep: Option<&Path>) {
+/// Plus vieux que `days` jours (0 = jamais) ?
+fn expired(modified: u64, now: u64, days: u32) -> bool {
+    days > 0 && now.saturating_sub(modified) >= days as u64 * 86_400
+}
+
+/// Nettoyage automatique (démarrage, fin de session) : sessions puis clips trop vieux, puis quota.
+/// Les favoris et l'enregistrement en cours ne sont jamais touchés. Renvoie le nombre de fichiers supprimés.
+pub fn cleanup(cfg: &Config, keep: Option<&Path>) -> usize {
+    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut n = 0;
+    // Sessions : effacement définitif (comme le quota). Clips : corbeille, on peut encore les récupérer.
+    for (dir, days, to_bin) in [(cfg.sessions_dir(), cfg.session_max_days, false), (cfg.clips_dir(), cfg.clip_max_days, true)] {
+        for m in list_dir(&dir, keep) {
+            if !m.favorite && !m.recording && keep != Some(m.path.as_path()) && expired(m.modified, now, days) {
+                remove(&m.path, to_bin);
+                n += 1;
+            }
+        }
+    }
+    n + enforce_quota(cfg, keep)
+}
+
+/// Supprime les sessions les plus anciennes au-delà de la limite (hors favoris). Les clips ne sont jamais touchés.
+fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
     let mut sessions = list_dir(&cfg.sessions_dir(), keep);
     let limit = (cfg.max_storage_gb * 1e9) as u64;
     let mut total: u64 = sessions.iter().map(|m| m.size).sum();
+    let mut n = 0;
     while total > limit {
         let Some(old) = sessions.pop() else { break };
-        if old.recording || keep == Some(old.path.as_path()) {
+        if old.recording || old.favorite || keep == Some(old.path.as_path()) {
             continue;
         }
         total -= old.size;
         remove(&old.path, false);
+        n += 1;
     }
+    n
 }
 
 /// `to_bin` : corbeille (suppression manuelle) ; sinon effacement définitif (quota).
@@ -362,4 +397,17 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
         let _ = std::fs::rename(side(path, &s), side(&to, &s));
     }
     Ok(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expired;
+    #[test]
+    fn age() {
+        let d = 86_400;
+        assert!(!expired(0, 100 * d, 0)); // 0 = jamais
+        assert!(!expired(10 * d, 23 * d, 14));
+        assert!(expired(10 * d, 24 * d, 14));
+        assert!(!expired(30 * d, 20 * d, 14)); // date dans le futur
+    }
 }

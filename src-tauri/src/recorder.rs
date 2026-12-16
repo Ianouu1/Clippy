@@ -57,7 +57,7 @@ impl Rec {
 
     fn save_meta(&self, complete: bool, duration: f64) {
         let tracks = audio::TRACKS.map(String::from).to_vec();
-        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete });
+        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false });
     }
 }
 
@@ -124,7 +124,8 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
     {
         let (sh, app) = (sh.clone(), app.clone());
         std::thread::spawn(move || {
-            if media::repair_all(&sh.cfg()) > 0 {
+            let cfg = sh.cfg();
+            if media::repair_all(&cfg) + media::cleanup(&cfg, sh.recording_path().as_deref()) > 0 {
                 let _ = app.emit("media-changed", ());
             }
         });
@@ -480,7 +481,7 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
         let _ = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game);
     }
     let _ = std::fs::remove_dir_all(ring_dir(&rec.path));
-    media::enforce_quota(&cfg, Some(&rec.path));
+    media::cleanup(&cfg, Some(&rec.path));
     let _ = app.emit("media-changed", ());
 }
 

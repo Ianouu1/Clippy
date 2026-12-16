@@ -29,6 +29,7 @@
       <div><h1 id="list-title">Clips</h1><div class="muted" id="list-info"></div></div>
       <div class="top-r">
         <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher un nom, un jeu…" spellcheck="false"></label>
+        <button class="btn" id="fav-only" title="Afficher seulement les favoris">Favoris</button>
         <button class="btn" id="sel-mode" title="Sélectionner plusieurs éléments (Ctrl+clic, Maj+clic)">Sélectionner</button>
       </div>
     </header>
@@ -152,8 +153,9 @@
       </fieldset>
       <fieldset><legend>Stockage</legend>
         <label>Dossier vidéos<input name="videosDir" spellcheck="false"></label>
-        <label>Limite des sessions (Go)<input type="number" name="maxStorageGb" min="1" step="1"></label>
-        <p class="note">Au-delà, les sessions les plus anciennes sont supprimées. Les clips ne sont jamais supprimés automatiquement.</p>
+        <label>Limite des sessions (Go)<input type="number" name="maxStorageGb" min="1" step="1" title="Au-delà, les sessions les plus anciennes sont supprimées, sauf les favoris"></label>
+        <label>Supprimer les sessions après (jours)<input type="number" name="sessionMaxDays" min="0" step="1" title="0 = jamais. Les favoris sont gardés."></label>
+        <label>Supprimer les clips après (jours)<input type="number" name="clipMaxDays" min="0" step="1" title="0 = jamais. Ils vont dans la corbeille. Les favoris sont gardés."></label>
       </fieldset>
       <fieldset><legend>Système</legend>
         <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>

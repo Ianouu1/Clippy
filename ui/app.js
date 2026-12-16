@@ -64,14 +64,15 @@ function show(view) {
 /* ---------- lists ---------- */
 const grid = $('#grid');
 
-const card = (m, i, hero) => `<article class="card${hero ? ' hero' : ''}${m.recording ? ' live' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
+const card = (m, i, hero) => `<article class="card${hero ? ' hero' : ''}${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur">${m.recording ? '● REC' : m.duration ? fmtDur(m.duration) : ''}</span>
+${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
 ${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
 <div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
-<div class="acts"><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
+<div class="acts"><button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
 </article>`;
 
 // Spotlight: the border light follows the pointer.
@@ -101,6 +102,7 @@ function renderList() {
   S.vis = [];
   items.forEach((m, i) => {
     if (q && !m.name.toLowerCase().includes(q) && !(m.game || '').toLowerCase().includes(q)) return;
+    if (S.favOnly && !m.favorite) return;
     const d = dayLabel(m.modified);
     if (d !== day) { day = d; html += `<h4 class="day" data-day="${esc(d)}" title="Sélectionner la journée">${esc(d)}</h4>`; }
     S.vis.push(i);
@@ -109,7 +111,7 @@ function renderList() {
   // Drop selected items that vanished (deleted elsewhere, renamed).
   const paths = new Set(items.map(m => m.path));
   for (const p of S.sel) if (!paths.has(p)) S.sel.delete(p);
-  const empty = q ? 'Aucun résultat.' : kind === 'clips'
+  const empty = S.favOnly ? 'Aucun favori ici.' : q ? 'Aucun résultat.' : kind === 'clips'
     ? `Aucun clip pour l'instant. ${S.cfg?.markerHotkey ? `Appuie sur ${esc(S.cfg.markerHotkey)} en jeu pour poser un repère, puis découpe-le depuis Sessions.` : ''}`
     : 'Aucune session enregistrée.';
   grid.innerHTML = html || `<div class="empty">${empty}</div>`;
@@ -160,6 +162,7 @@ async function deleteSel() {
   toast(`${ok} supprimé${ok > 1 ? 's' : ''}`);
   loadMedia();
 }
+$('#fav-only').addEventListener('click', () => { S.favOnly = !S.favOnly; $('#fav-only').classList.toggle('on', S.favOnly); renderList(); });
 $('#sel-mode').addEventListener('click', () => { S.selMode = !S.selMode; if (!S.selMode) S.sel.clear(); drawSelBar(); });
 $('#sel-all').addEventListener('click', selectAll);
 $('#sel-none').addEventListener('click', () => { clearSel(); drawSelBar(); });
@@ -194,6 +197,7 @@ grid.addEventListener('click', async e => {
   const m = S[S.list][el.dataset.i];
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'pick' || e.ctrlKey || e.shiftKey || ((S.selMode || S.sel.size) && !act)) pick(+el.dataset.i, e.shiftKey);
+  else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'rename') rename(el, m);
   else if (act === 'delete') {

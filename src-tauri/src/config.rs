@@ -21,6 +21,9 @@ pub struct Config {
     pub quality: u32,
     pub mic: String,
     pub max_storage_gb: f64,
+    /// Nettoyage automatique : âge maximal en jours (0 = jamais). Les favoris sont gardés.
+    pub session_max_days: u32,
+    pub clip_max_days: u32,
     pub whitelist: Vec<String>,
     pub blacklist: Vec<String>,
     pub autostart: bool,
@@ -46,6 +49,8 @@ impl Default for Config {
             quality: 34,
             mic: String::new(),
             max_storage_gb: 150.0,
+            session_max_days: 14,
+            clip_max_days: 0,
             whitelist: ["GTA5.exe", "GTA5_Enhanced.exe", "*GTAProcess.exe"].map(String::from).to_vec(),
             blacklist: [
                 // navigateurs
@@ -94,6 +99,8 @@ impl Config {
         self.fps = self.fps.clamp(15, 240);
         self.quality = self.quality.clamp(10, 51);
         self.max_storage_gb = self.max_storage_gb.max(1.0);
+        self.session_max_days = self.session_max_days.min(3650);
+        self.clip_max_days = self.clip_max_days.min(3650);
         for l in [&mut self.whitelist, &mut self.blacklist] {
             l.iter_mut().for_each(|s| *s = s.trim().to_string());
             l.retain(|s| !s.is_empty());

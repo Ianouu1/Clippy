@@ -141,6 +141,9 @@ main { height: 100%; overflow: hidden; position: relative; }
 .badge:empty { display: none; }
 .badge.dur { bottom: 8px; right: 8px; }
 .badge.marks { bottom: 8px; left: 8px; color: var(--c3); }
+.badge.fav { top: 8px; right: 8px; color: var(--c3); font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+.card:hover .badge.fav { display: none; }
+.card.hero .badge.fav { top: 16px; bottom: auto; right: 16px; }
 .card.live .badge.dur { background: var(--rec); border-color: transparent; color: #fff; }
 .meta { padding: 10px 12px 12px; }
 .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
