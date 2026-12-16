@@ -11,7 +11,7 @@ const clips = [
 ];
 const sessions = [
   mk('vodka 2026-12-16 21-04', 'vodka', 30, 4354, 14.2e9, 't10.jpg', { markers: [700, 1850, 2290, 3100, 3800], recording: location.hash.slice(1) !== 'idle' }),
-  mk('Valorant 2026-12-16 18-40', 'Valorant', 9000, 4320, 5.1e9, 't2.jpg', { markers: [900, 2400] }),
+  mk('Valorant 2026-12-16 18-40', 'Valorant', 9000, 4320, 5.1e9, 't2.jpg', { markers: [900, 2400], unclipped: 2 }),
   mk('vodka 2026-12-15 20-15', 'vodka', 80000, 13380, 15.8e9, 't40.jpg', { favorite: true, markers: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => i * 1300) }),
   mk('vodka 2026-12-15 14-02', 'vodka', 110000, 2280, 2.7e9, 't50.jpg'),
 ];
@@ -22,7 +22,7 @@ window.__TAURI__ = {
     invoke: async (cmd) => ({
       list_media: { clips, sessions },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
-      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
+      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
     })[cmd],
   },
@@ -43,5 +43,7 @@ if (MODE0 === 'settings') later(() => go('settings'));
 if (MODE0 === 'stockage') later(() => { go('settings'); later(() => document.getElementById('s-store').scrollIntoView()); });
 if (MODE0 === 'sessions') later(() => { go('sessions'); poster(); });
 if (MODE0 === 'grille') later(() => { go('sessions'); later(() => document.querySelector('[data-all]').click(), 100); });
+if (MODE0 === 'confirm') later(() => { go('sessions'); later(() => document.getElementById('ed-del').click()); });
+if (MODE0 === 'confirm2') later(() => { go('sessions'); later(() => { document.getElementById('ed-del').click(); later(() => document.querySelector('#modal [value=ok]').click(), 100); }); });
 if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
 if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });

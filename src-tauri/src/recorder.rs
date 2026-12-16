@@ -33,6 +33,7 @@ struct Range {
 pub struct Rec {
     child: Child,
     audio: Option<Audio>,
+    tracks: Arc<Mutex<Vec<String>>>,
     pub path: PathBuf,
     /// Début de la vidéo (fixé par la pompe audio quand ffmpeg démarre).
     t0: Arc<OnceLock<Instant>>,
@@ -55,9 +56,27 @@ impl Rec {
         self.t0.get().unwrap_or(&self.spawned).elapsed().as_secs_f64()
     }
 
+    /// Bandeau en jeu : début (`rec`) ou fin d'enregistrement.
+    fn overlay(&self, app: &AppHandle, cfg: &Config, rec: bool) {
+        if !cfg.overlay {
+            return;
+        }
+        if rec {
+            crate::overlay::show(app, self.fg.monitor, true, "Enregistrement", &self.game);
+        } else {
+            let d = self.now() as u64;
+            let n = self.markers.len();
+            let dur = if d >= 3600 { format!("{}:{:02}:{:02}", d / 3600, d / 60 % 60, d % 60) } else { format!("{}:{:02}", d / 60, d % 60) };
+            let mk = match n { 0 => String::new(), 1 => " · 1 repère".into(), n => format!(" · {n} repères") };
+            crate::overlay::show(app, self.fg.monitor, false, "Enregistrement terminé", &format!("{} · {dur}{mk}", self.game));
+        }
+    }
+
     fn save_meta(&self, complete: bool, duration: f64) {
-        let tracks = audio::TRACKS.map(String::from).to_vec();
-        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false });
+        let tracks = self.tracks.lock().unwrap().clone();
+        // Clips instantanés : leurs passages comptent comme clippés (ceux encore en attente sont coupés en fin de session).
+        let clipped = self.ranges.lock().unwrap().iter().map(|r| (r.start, r.end)).collect();
+        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped });
     }
 }
 
@@ -149,6 +168,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         if died || game_gone {
             let rec = guard.take().unwrap();
             drop(guard);
+            rec.overlay(app, &cfg, false);
             let _ = app.emit("status", sh.status());
             finish(app, sh, rec);
             return;
@@ -188,6 +208,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
             *candidate = None;
             match start(&cfg, &f, Some(f.pid)) {
                 Ok(rec) => {
+                    rec.overlay(app, &cfg, true);
                     *guard = Some(rec);
                     drop(guard);
                     if cfg.sounds {
@@ -275,6 +296,7 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
         Some(rec) => {
             // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
             *sh.ignored.lock().unwrap() = if rec.pid.is_some() { Some(rec.fg.clone()) } else { win::foreground() };
+            rec.overlay(app, &sh.cfg(), false);
             let (app, sh) = (app.clone(), sh.clone());
             std::thread::spawn(move || finish(&app, &sh, rec));
         }
@@ -292,7 +314,12 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
                 Some((mut f, auto)) => {
                     f.monitor = win::window_monitor(f.hwnd).unwrap_or(f.monitor);
                     let pid = (auto || win::is_game(&f, &cfg)).then_some(f.pid);
-                    start(&cfg, &f, pid).map(|rec| *sh.rec.lock().unwrap() = Some(rec)).map_err(|e| format!("Démarrage impossible : {e}"))
+                    start(&cfg, &f, pid)
+                        .map(|rec| {
+                            rec.overlay(app, &cfg, true);
+                            *sh.rec.lock().unwrap() = Some(rec);
+                        })
+                        .map_err(|e| format!("Démarrage impossible : {e}"))
                 }
                 None => Err("Aucun jeu trouvé : lance ton jeu, puis réessaie (ou utilise le raccourci en jeu).".into()),
             };
@@ -347,13 +374,14 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
         .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
         .arg(format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps))
         .args(["-thread_queue_size", "1024", "-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CHANNELS.to_string(), "-i", "pipe:0"]);
-    let split = (0..audio::TRACKS.len())
+    let split = (0..audio::SLOTS)
         .map(|t| format!("[s{t}]pan=stereo|c0=c{}|c1=c{}[a{t}]", t * 2, t * 2 + 1))
         .collect::<Vec<_>>()
         .join(";");
-    let outs: String = (0..audio::TRACKS.len()).map(|t| format!("[s{t}]")).collect();
-    cmd.args(["-filter_complex", &format!("[1:a]asplit={}{outs};{split}", audio::TRACKS.len()), "-map", "0:v"]);
-    for (t, label) in audio::TRACKS.iter().enumerate() {
+    let outs: String = (0..audio::SLOTS).map(|t| format!("[s{t}]")).collect();
+    cmd.args(["-filter_complex", &format!("[1:a]asplit={}{outs};{split}", audio::SLOTS), "-map", "0:v"]);
+    for t in 0..audio::SLOTS {
+        let label = audio::TRACKS.get(t).map_or_else(|| format!("Appli {}", t - audio::TRACKS.len() + 1), |l| l.to_string());
         cmd.args(["-map", &format!("[a{t}]"), &format!("-metadata:s:a:{t}"), &format!("title={label}")]);
     }
     cmd.args(["-c:v", &cfg.encoder]);
@@ -380,6 +408,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
     let audio = Audio::start(child.stdin.take().unwrap(), game_pid, discord, &cfg.mic, t0.clone());
     let rec = Rec {
         child,
+        tracks: audio.labels.clone(),
         audio: Some(audio),
         path,
         t0,
@@ -491,7 +520,7 @@ pub fn selftest(app: AppHandle, sh: Arc<Shared>) {
     std::thread::spawn(move || {
         let step = |s| std::thread::sleep(Duration::from_secs(s));
         step(1);
-        let _ = toggle(&app, &sh);
+        eprintln!("selftest: start {:?}", toggle(&app, &sh).map(|s| s.game));
         step(8);
         on_hotkey(&app, &sh, win::HOTKEY_MARKER);
         step(4);
@@ -518,7 +547,9 @@ pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
             windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(windows::Win32::Foundation::HWND(hwnd as *mut _), Some(&mut pid));
         }
         let fg = win::Foreground { hwnd, pid, exe: "test.exe".into(), monitor, fullscreen: true };
-        *sh.rec.lock().unwrap() = Some(start(&sh.cfg(), &fg, Some(pid)).unwrap());
+        let rec = start(&sh.cfg(), &fg, Some(pid)).unwrap();
+        rec.overlay(&app, &sh.cfg(), true);
+        *sh.rec.lock().unwrap() = Some(rec);
         std::thread::sleep(Duration::from_secs(20));
         let _ = toggle(&app, &sh);
         std::thread::sleep(Duration::from_secs(10));

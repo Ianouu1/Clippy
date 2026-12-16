@@ -28,6 +28,8 @@ pub struct Config {
     pub blacklist: Vec<String>,
     pub autostart: bool,
     pub sounds: bool,
+    /// Bandeau en jeu au début et à la fin d'un enregistrement.
+    pub overlay: bool,
     pub encoder: String,
     pub ffmpeg: String,
 }
@@ -68,6 +70,7 @@ impl Default for Config {
             .to_vec(),
             autostart: true,
             sounds: true,
+            overlay: true,
             encoder: "av1_nvenc".into(),
             ffmpeg: "ffmpeg".into(),
         }

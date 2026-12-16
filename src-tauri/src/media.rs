@@ -19,11 +19,13 @@ pub struct Meta {
     pub complete: bool,
     /// Favori : jamais supprimé par le nettoyage automatique (âge ou quota).
     pub favorite: bool,
+    /// Passages de la session déjà transformés en clips (début, fin), pour repérer les repères oubliés.
+    pub clipped: Vec<(f64, f64)>,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![] }
     }
 }
 
@@ -41,6 +43,8 @@ pub struct Media {
     tracks: Vec<String>,
     favorite: bool,
     recording: bool,
+    /// Repères qu'aucun clip ne couvre.
+    unclipped: usize,
 }
 
 #[derive(Deserialize, Clone)]
@@ -173,6 +177,31 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     Ok(out)
 }
 
+/// Image PNG (sans perte) de la vidéo à `t` secondes, recadrée si besoin, dans le dossier Captures.
+pub fn snapshot(cfg: &Config, src: &Path, t: f64, crop: Option<Crop>) -> Result<PathBuf, String> {
+    let dir = PathBuf::from(&cfg.videos_dir).join("Captures");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = src.file_stem().unwrap_or_default().to_string_lossy();
+    let ms = (t.max(0.0) * 1000.0) as u64;
+    let base = format!("{stem} {}-{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000);
+    let mut out = dir.join(format!("{base}.png"));
+    for i in 2.. {
+        if !out.exists() {
+            break;
+        }
+        out = dir.join(format!("{base} ({i}).png"));
+    }
+    let mut c = ffmpeg(cfg);
+    // -ss avant -i : saut rapide puis décodage jusqu'à l'image exacte.
+    c.args(["-ss", &format!("{t:.3}"), "-i"]).arg(src).args(["-frames:v", "1"]);
+    if let Some(k) = crop {
+        c.args(["-vf", &format!("crop={}:{}:{}:{}", k.w, k.h, k.x, k.y)]);
+    }
+    c.arg(&out);
+    run(c)?;
+    Ok(out)
+}
+
 fn ffprobe(cfg: &Config) -> Command {
     // ffprobe est livré à côté de ffmpeg.
     let mut c = Command::new(cfg.ffmpeg.replace("ffmpeg", "ffprobe"));
@@ -199,8 +228,12 @@ pub fn repair(cfg: &Config, path: &Path) {
     if run(c).is_ok() && std::fs::rename(&tmp, path).is_ok() {
         let mut m = read_meta(path);
         m.duration = probe_duration(cfg, path).unwrap_or(m.duration);
-        if m.tracks.is_empty() && audio_track_count(cfg, path) == crate::audio::TRACKS.len() {
-            m.tracks = crate::audio::TRACKS.map(String::from).to_vec();
+        if m.tracks.is_empty() {
+            match audio_track_count(cfg, path) {
+                n if n == crate::audio::TRACKS.len() => m.tracks = crate::audio::TRACKS.map(String::from).to_vec(),
+                n if n == crate::audio::SLOTS => m.tracks = crate::audio::base_labels(),
+                _ => {}
+            }
         }
         m.complete = true;
         write_meta(path, &m);
@@ -232,7 +265,8 @@ pub fn repair_all(cfg: &Config) -> usize {
 }
 
 /// Pistes audio séparées pour l'aperçu de l'éditeur (copie sans réencodage, mise en cache).
-pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, PathBuf)> {
+/// Une entrée par piste du fichier ; None pour une piste d'appli jamais attribuée (silence).
+pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, Option<PathBuf>)> {
     let labels = read_meta(path).tracks;
     if labels.len() <= 1 {
         return vec![];
@@ -240,16 +274,18 @@ pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, PathBuf)> {
     labels
         .into_iter()
         .enumerate()
-        .filter_map(|(i, label)| {
+        .map(|(i, label)| {
+            if label.is_empty() {
+                return (label, None);
+            }
             let out = side(path, &format!("a{i}.webm"));
-            if !out.exists() {
+            let ok = out.exists() || {
                 let tmp = side(path, &format!("a{i}.tmp.webm"));
                 let mut c = ffmpeg(cfg);
                 c.arg("-i").arg(path).args(["-map", &format!("0:a:{i}"), "-c", "copy", "-vn"]).arg(&tmp);
-                run(c).ok()?;
-                std::fs::rename(&tmp, &out).ok()?;
-            }
-            Some((label, out))
+                run(c).is_ok() && std::fs::rename(&tmp, &out).is_ok()
+            };
+            (label, ok.then_some(out))
         })
         .collect()
 }
@@ -257,6 +293,17 @@ pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, PathBuf)> {
 pub fn set_favorite(path: &Path, on: bool) {
     let mut m = read_meta(path);
     m.favorite = on;
+    write_meta(path, &m);
+}
+
+/// Nombre de repères hors de tout passage clippé (une seconde de marge de chaque côté).
+fn unclipped(markers: &[f64], clipped: &[(f64, f64)]) -> usize {
+    markers.iter().filter(|&&t| !clipped.iter().any(|&(s, e)| t >= s - 1.0 && t <= e + 1.0)).count()
+}
+
+pub fn add_clipped(path: &Path, ranges: &[(f64, f64)]) {
+    let mut m = read_meta(path);
+    m.clipped.extend_from_slice(ranges);
     write_meta(path, &m);
 }
 
@@ -288,6 +335,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 modified: md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs(),
                 duration: meta.duration,
                 thumb,
+                unclipped: unclipped(&meta.markers, &meta.clipped),
                 markers: meta.markers,
                 game: meta.game,
                 tracks: meta.tracks,
@@ -401,7 +449,13 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::expired;
+    use super::{expired, unclipped};
+    #[test]
+    fn unclipped_markers() {
+        assert_eq!(unclipped(&[5.0, 30.0, 100.0], &[(20.0, 29.5), (95.0, 120.0)]), 1);
+        assert_eq!(unclipped(&[5.0], &[]), 1);
+    }
+
     #[test]
     fn age() {
         let d = 86_400;

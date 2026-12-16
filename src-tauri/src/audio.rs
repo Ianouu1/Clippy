@@ -1,5 +1,5 @@
-//! Son : une capture WASAPI par source (PC entier, jeu, Discord, micro), envoyées à ffmpeg
-//! en un seul flux 8 canaux (4 pistes stéréo) calé sur l'horloge.
+//! Son : une capture WASAPI par source (PC entier, jeu, Discord, micro, puis chaque appli qui se met
+//! à jouer du son), envoyées à ffmpeg en un seul flux multicanal (une piste stéréo par source) calé sur l'horloge.
 use std::collections::VecDeque;
 use std::io::Write;
 use std::process::ChildStdin;
@@ -11,7 +11,18 @@ use wasapi::{initialize_mta, AudioClient, DeviceEnumerator, Direction, SampleTyp
 pub const RATE: usize = 48000;
 /// Ordre des pistes dans le fichier. La 0 (tout + micro) est celle que lisent tous les lecteurs.
 pub const TRACKS: [&str; 4] = ["Tout", "Jeu", "Discord", "Micro"];
-pub const CHANNELS: usize = TRACKS.len() * 2;
+/// Pistes réservées aux autres applis (Chrome, Spotify…), attribuées quand elles se mettent à jouer.
+/// shortcut: au-delà de 4 applis, les suivantes restent seulement dans "Tout".
+pub const APPS: usize = 4;
+pub const SLOTS: usize = TRACKS.len() + APPS;
+pub const CHANNELS: usize = SLOTS * 2;
+
+/// Noms des pistes au départ : celles des applis restent vides tant qu'aucune n'est attribuée.
+pub fn base_labels() -> Vec<String> {
+    let mut l: Vec<String> = TRACKS.map(String::from).to_vec();
+    l.resize(SLOTS, String::new());
+    l
+}
 
 type Buf = Arc<Mutex<VecDeque<f32>>>;
 
@@ -85,13 +96,16 @@ fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
 pub struct Audio {
     stop: Arc<AtomicBool>,
     threads: Vec<std::thread::JoinHandle<()>>,
+    /// Nom de chaque piste ; celles des applis se remplissent au fil de la session.
+    pub labels: Arc<Mutex<Vec<String>>>,
 }
 
 impl Audio {
     /// `t0` est fixé quand ffmpeg commence à lire le son, c.-à-d. au début de la vidéo : sert aux marqueurs.
     pub fn start(out: ChildStdin, game_pid: Option<u32>, discord_pid: Option<u32>, mic: &str, t0: Arc<OnceLock<Instant>>) -> Audio {
         let stop = Arc::new(AtomicBool::new(false));
-        let bufs: Vec<Buf> = (0..TRACKS.len()).map(|_| Buf::default()).collect();
+        let bufs: Vec<Buf> = (0..SLOTS).map(|_| Buf::default()).collect();
+        let labels = Arc::new(Mutex::new(base_labels()));
         let mut threads = vec![];
         let sources = [
             Some(Source::System),
@@ -105,9 +119,12 @@ impl Audio {
                 threads.push(std::thread::spawn(move || capture(src, b, s)));
             }
         }
+        let skip: Vec<u32> = [game_pid, discord_pid, Some(std::process::id())].into_iter().flatten().collect();
+        let (b, s, l) = (bufs[TRACKS.len()..].to_vec(), stop.clone(), labels.clone());
+        threads.push(std::thread::spawn(move || watch_apps(b, l, skip, s)));
         let s = stop.clone();
         threads.push(std::thread::spawn(move || pump(out, bufs, s, t0)));
-        Audio { stop, threads }
+        Audio { stop, threads, labels }
     }
 
     pub fn stop(self) {
@@ -116,7 +133,83 @@ impl Audio {
     }
 }
 
-/// Écrit les 4 pistes entrelacées à la cadence de l'horloge : comble les silences, rogne la dérive.
+/// Toutes les 2 s : chaque appli qui joue du son (hors jeu, Discord, Clippy) reçoit sa piste et sa capture.
+fn watch_apps(bufs: Vec<Buf>, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, stop: Arc<AtomicBool>) {
+    let _ = initialize_mta();
+    let skip_exe: Vec<String> = skip.iter().filter_map(|&p| crate::win::exe_name(p)).map(|e| e.to_lowercase()).collect();
+    let mut seen: Vec<u32> = vec![];
+    let mut threads = vec![];
+    while !stop.load(Ordering::Relaxed) {
+        for pid in playing_pids().unwrap_or_default() {
+            if seen.contains(&pid) || skip.contains(&pid) {
+                continue;
+            }
+            seen.push(pid);
+            let Some(exe) = crate::win::exe_name(pid) else { continue };
+            if skip_exe.contains(&exe.to_lowercase()) {
+                continue; // autre process du jeu ou de Discord : déjà sur sa piste
+            }
+            let name = app_label(&exe);
+            let mut l = labels.lock().unwrap();
+            // Même appli avec un nouveau process (onglet, redémarrage) : même piste.
+            let slot = match l[TRACKS.len()..].iter().position(|x| *x == name) {
+                Some(i) => i,
+                None => match l[TRACKS.len()..].iter().position(|x| x.is_empty()) {
+                    Some(i) => {
+                        l[TRACKS.len() + i] = name;
+                        i
+                    }
+                    None => continue,
+                },
+            };
+            drop(l);
+            let (b, s) = (bufs[slot].clone(), stop.clone());
+            threads.push(std::thread::spawn(move || capture(Source::App(pid), b, s)));
+        }
+        for _ in 0..10 {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    threads.into_iter().for_each(|t| drop(t.join()));
+}
+
+/// "chrome.exe" → "Chrome", "msedge.exe" → "Edge".
+fn app_label(exe: &str) -> String {
+    let stem = exe.rsplit_once('.').map_or(exe, |(a, _)| a);
+    match stem.to_lowercase().as_str() {
+        "msedge" => "Edge".into(),
+        "explorer" => "Windows".into(),
+        _ => {
+            let mut c = stem.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+    }
+}
+
+/// Process qui jouent du son en ce moment sur la sortie par défaut (les sons système, pid 0, sont exclus).
+fn playing_pids() -> windows::core::Result<Vec<u32>> {
+    use windows::core::Interface;
+    use windows::Win32::Media::Audio::{eConsole, eRender, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    unsafe {
+        let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let mgr: IAudioSessionManager2 = e.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
+        let list = mgr.GetSessionEnumerator()?;
+        let mut pids = vec![];
+        for i in 0..list.GetCount()? {
+            let c: IAudioSessionControl2 = list.GetSession(i)?.cast()?;
+            if c.GetState()? == AudioSessionStateActive {
+                pids.extend(c.GetProcessId().ok().filter(|&p| p != 0));
+            }
+        }
+        Ok(pids)
+    }
+}
+
+/// Écrit les pistes entrelacées à la cadence de l'horloge : comble les silences, rogne la dérive.
 fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<OnceLock<Instant>>) {
     let lag = RATE / 10; // on reste 100 ms derrière le direct pour laisser arriver les paquets
     // Premier bloc : l'écriture bloque tant que ffmpeg n'a pas fini d'ouvrir la capture vidéo.

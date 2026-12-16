@@ -1,0 +1,10 @@
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+.pill {
+  box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 18px;
+  background: #161719ee; border: 1px solid #3a3c41; border-radius: 6px; color: #ecebe8;
+  font: 13px/1.35 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.pill b { display: block; font-size: 14px; }
+.pill span#s { display: block; color: #a8a6a2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
+.pill.end .dot { border-radius: 2px; background: #a8a6a2; }

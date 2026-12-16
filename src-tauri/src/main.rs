@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod media;
+mod overlay;
 mod recorder;
 mod win;
 
@@ -67,6 +68,7 @@ async fn export_clip(
 ) -> Result<Vec<PathBuf>, String> {
     let src = owned(&sh, &src)?;
     let cfg = sh.cfg();
+    let (session, done) = (src.clone(), ranges.clone());
     let out = tauri::async_runtime::spawn_blocking(move || {
         let game = media::read_meta(&src).game;
         let parts: Vec<_> = ranges.iter().map(|&(s, e)| (src.clone(), s, e)).collect();
@@ -84,6 +86,7 @@ async fn export_clip(
     })
     .await
     .map_err(|e| e.to_string())??;
+    media::add_clipped(&session, &done);
     let _ = app.emit("media-changed", ());
     Ok(out)
 }
@@ -104,7 +107,7 @@ fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>) -> Result<(), String> {
 #[derive(serde::Serialize)]
 struct Track {
     label: String,
-    path: PathBuf,
+    path: Option<PathBuf>,
 }
 
 #[tauri::command]
@@ -127,6 +130,13 @@ fn rename_media(app: AppHandle, sh: Sh, path: PathBuf, new_name: String) -> Resu
     let to = media::rename(&owned(&sh, &path)?, &new_name)?;
     let _ = app.emit("media-changed", ());
     Ok(to)
+}
+
+#[tauri::command]
+async fn snapshot(sh: Sh<'_>, path: PathBuf, t: f64, crop: Option<media::Crop>) -> Result<PathBuf, String> {
+    let path = owned(&sh, &path)?;
+    let cfg = sh.cfg();
+    tauri::async_runtime::spawn_blocking(move || media::snapshot(&cfg, &path, t, crop)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -210,7 +220,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks
+            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -234,6 +244,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            overlay::create(&h);
             recorder::spawn(h.clone(), shared.clone());
             #[cfg(debug_assertions)]
             if std::env::args().any(|a| a == "--selftest") {

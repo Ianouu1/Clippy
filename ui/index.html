@@ -73,6 +73,7 @@
             <button class="btn" id="set-in" title="Début de la sélection ici (I)">[ Début</button>
             <button class="btn" id="set-out" title="Fin de la sélection ici (O)">Fin ]</button>
             <button class="btn" id="mk-add" title="Poser un repère ici (M)">+ Repère</button>
+            <button class="btn" id="snap" title="Image PNG sans perte, dans le dossier Captures (S)">Capture</button>
             <input type="range" id="vol" min="0" max="1" step="0.05" value="1" title="Volume">
             <select id="speed" title="Vitesse">
               <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option>
@@ -163,6 +164,7 @@
         <fieldset id="s-sys"><legend>Système</legend>
           <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>
           <label class="chk"><input type="checkbox" name="sounds"> Sons de confirmation</label>
+          <label class="chk" title="5 secondes en haut à droite, invisible dans la vidéo"><input type="checkbox" name="overlay"> Bandeau en jeu au début et à la fin</label>
           <label class="r"><span>Encodeur</span><input name="encoder" spellcheck="false"></label>
           <label class="r"><span>Chemin de ffmpeg</span><input name="ffmpeg" spellcheck="false"></label>
         </fieldset>
@@ -188,6 +190,7 @@
       <dt>I / O</dt><dd>Début / fin de la sélection</dd>
       <dt>P / N</dt><dd>Repère précédent / suivant</dd>
       <dt>M</dt><dd>Poser un repère</dd>
+      <dt>S</dt><dd>Capture d'écran PNG</dd>
       <dt>Entrée</dt><dd>Ajouter la sélection aux segments</dd>
       <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>

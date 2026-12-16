@@ -37,12 +37,24 @@ async function call(cmd, args) {
   try { return await invoke(cmd, args); } catch (e) { toast(String(e), true); }
 }
 
-function ask(text) {
+function ask(text, ok = 'Supprimer') {
   const d = $('#modal');
   $('#modal-text').textContent = text;
+  $('#modal [value=ok]').textContent = ok;
   d.returnValue = '';
   d.showModal();
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), { once: true }));
+}
+
+/* Suppression : une confirmation, et une seconde si des repères n'ont jamais été clippés. */
+async function confirmDelete(list) {
+  const k = list.length, size = list.reduce((a, m) => a + m.size, 0);
+  const what = k === 1 ? `« ${list[0].name} »` : `${k} éléments (${fmtSize(size)})`;
+  if (!await ask(`Supprimer ${what} ? ${k === 1 ? 'Il ira' : 'Ils iront'} dans la corbeille.`)) return false;
+  const n = list.reduce((a, m) => a + (m.unclipped || 0), 0);
+  if (!n) return true;
+  const ses = list.filter(m => m.unclipped).length;
+  return ask(`${n} repère${n > 1 ? 's' : ''} ${ses > 1 ? `dans ${ses} sessions ` : ''}n'${n > 1 ? 'ont' : 'a'} jamais été clippé${n > 1 ? 's' : ''}. Supprimer quand même ?`, 'Supprimer quand même');
 }
 
 /* ---------- navigation ---------- */
@@ -144,8 +156,7 @@ function selectAll() {
 async function deleteSel() {
   const list = S[S.list].filter(m => S.sel.has(m.path)), k = list.length;
   if (!k) return;
-  const size = list.reduce((a, m) => a + m.size, 0);
-  if (!await ask(`Supprimer ${k} élément${k > 1 ? 's' : ''} (${fmtSize(size)}) ? Ils iront dans la corbeille.`)) return;
+  if (!await confirmDelete(list)) return;
   $('#sel-del').disabled = true;
   let ok = 0;
   for (const m of list) if (await call('delete_media', { path: m.path }) !== undefined) ok++;
@@ -259,7 +270,7 @@ grid.addEventListener('click', async e => {
   else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'rename') rename(el, m);
   else if (act === 'delete') {
-    if (!await ask(`Supprimer « ${m.name} » ? Il ira dans la corbeille.`)) return;
+    if (!await confirmDelete([m])) return;
     if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
   } else openEditor(m);
 });
@@ -363,7 +374,7 @@ function closeEditor() {
   V.pause();
   V.removeAttribute('src');
   V.load(); // frees the decoder
-  for (const a of E.aud) { a.pause(); a.removeAttribute('src'); a.load(); }
+  for (const a of E.aud) if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
   E.aud = [];
   V.muted = false;
 }
@@ -380,7 +391,7 @@ $('#ed-fav').addEventListener('click', async () => {
 $('#ed-reveal').addEventListener('click', () => E.m && call('reveal', { path: E.m.path }));
 $('#ed-del').addEventListener('click', async () => {
   const m = E.m;
-  if (!m || !await ask(`Supprimer « ${m.name} » ? Il ira dans la corbeille.`)) return;
+  if (!m || !await confirmDelete([m])) return;
   show(S.list); // libère le fichier avant de le supprimer
   if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
 });
@@ -402,15 +413,17 @@ V.addEventListener('error', () => { if (E.m) toast('Impossible de lire cette vid
 
 /* Per-track preview: once extracted, the video is muted and one <audio> per track (1..n-1) follows it. */
 function setupTracks(m) {
+  // Une piste au nom vide = emplacement d'appli resté inutilisé : ni bouton ni lecture.
   const tr = m.tracks || [], on = tr.length > 1;
-  E.trOn = tr.map(() => true);
+  E.trOn = tr.map(l => !!l);
   $('#tr-h').hidden = $('#tracks').hidden = !on;
-  $('#tracks').innerHTML = on ? tr.slice(1).map((l, k) => `<button class="chip on" data-i="${k + 1}">${esc(l)}</button>`).join('') : '';
+  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<button class="chip on" data-i="${i}">${esc(l)}</button>` : '').join('') : '';
   if (!on) return;
   const gen = E.gen;
   call('audio_tracks', { path: m.path }).then(list => {
     if (gen !== E.gen || E.m !== m || !list || list.length < 2) return;
     E.aud = list.slice(1).map((t, k) => {
+      if (!t.path) return null;
       const a = new Audio(convertFileSrc(t.path));
       a.preload = 'auto';
       a.muted = !E.trOn[k + 1];
@@ -430,7 +443,7 @@ $('#tracks').addEventListener('click', e => {
   b.classList.toggle('on', on);
   if (E.aud[i - 1]) E.aud[i - 1].muted = !on;
 });
-const eachA = f => { for (const a of E.aud) f(a); };
+const eachA = f => { for (const a of E.aud) if (a) f(a); };
 V.addEventListener('seeking', () => eachA(a => { a.currentTime = V.currentTime; }));
 V.addEventListener('ratechange', () => eachA(a => { a.playbackRate = V.playbackRate; }));
 V.addEventListener('volumechange', () => eachA(a => { a.volume = V.volume; }));
@@ -602,6 +615,7 @@ document.addEventListener('keydown', e => {
     case 'n': stepMarker(1); break;
     case 'p': stepMarker(-1); break;
     case 'm': addMarker(); break;
+    case 's': snap(); break;
     case 'enter': document.activeElement?.blur(); addSeg(); break; // preventDefault below also cancels a focused button's click
     case 'h': $('#help-dlg').showModal(); break;
     default: return;
@@ -609,6 +623,12 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 $('#help').addEventListener('click', () => $('#help-dlg').showModal());
+async function snap() {
+  if (!E.m) return;
+  const out = await call('snapshot', { path: E.m.path, t: V.currentTime, crop: E.cropOn ? evenCrop() : null });
+  if (out) toast(`Capture : ${out.split(/[\\/]/).pop()}`);
+}
+$('#snap').addEventListener('click', snap);
 
 /* ---------- crop ---------- */
 function layoutOv() {
@@ -711,7 +731,7 @@ $('#export').addEventListener('click', async e => {
   if (nt > 1 && mode() !== 'copy') {
     const sel = [];
     for (let i = 1; i < nt; i++) if (E.trOn[i]) sel.push(i);
-    if (sel.length < nt - 1) tracks = sel;
+    if (sel.length < m.tracks.filter((l, i) => i && l).length) tracks = sel;
   }
   let crop = null;
   if (E.cropOn) {
