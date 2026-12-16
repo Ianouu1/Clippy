@@ -368,6 +368,7 @@ for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { $('#play i')
 V.addEventListener('seeked', () => { if (V.paused) drawHead(); });
 V.addEventListener('click', () => { if (!E.cropOn) togglePlay(); });
 $('#play').addEventListener('click', togglePlay);
+for (const b of document.querySelectorAll('[data-skip]')) b.addEventListener('click', () => seek(V.currentTime + +b.dataset.skip));
 $('#vol').addEventListener('input', e => { V.volume = +e.target.value; });
 $('#speed').addEventListener('change', e => { V.defaultPlaybackRate = V.playbackRate = +e.target.value; });
 
