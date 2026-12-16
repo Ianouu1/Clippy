@@ -3,7 +3,7 @@ const { invoke, convertFileSrc } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = s => document.querySelector(s);
 
-const S = { sessions: [], clips: [], list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1 };
+const S = { sessions: [], clips: [], list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1, game: null, favOnly: false };
 
 /* ---------- helpers ---------- */
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -59,6 +59,7 @@ function show(view) {
   for (const b of document.querySelectorAll('.nav')) b.classList.toggle('on', b.dataset.view === navOn);
   if (isList) renderList();
   if (view === 'settings') openSettings();
+  renderSide();
 }
 
 /* ---------- lists ---------- */
@@ -75,15 +76,6 @@ ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner"
 <div class="acts"><button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
 </article>`;
 
-// Spotlight: the border light follows the pointer.
-grid.addEventListener('pointermove', e => {
-  const c = e.target.closest('.card');
-  if (!c) return;
-  const r = c.getBoundingClientRect();
-  c.style.setProperty('--mx', `${e.clientX - r.left}px`);
-  c.style.setProperty('--my', `${e.clientY - r.top}px`);
-  c.style.setProperty('--px', ((e.clientX - r.left) / r.width).toFixed(3));
-});
 
 const DAY = 86400000;
 const dayLabel = t => {
@@ -96,24 +88,23 @@ const dayLabel = t => {
 function renderList() {
   const kind = S.list, items = S[kind], q = S.q.toLowerCase();
   const n = items.length, total = items.reduce((a, m) => a + m.size, 0);
-  $('#list-title').innerHTML = `${kind === 'clips' ? 'Clips' : 'Sessions'}<sup>${n}</sup>`;
-  $('#list-info').textContent = `${fmtSize(total)} sur le disque`;
+  $('#list-title').textContent = kind === 'clips' ? 'Clips' : 'Sessions';
+  $('#list-info').textContent = `${n} · ${fmtSize(total)}`;
   let html = '', day = '';
   S.vis = [];
   items.forEach((m, i) => {
     if (q && !m.name.toLowerCase().includes(q) && !(m.game || '').toLowerCase().includes(q)) return;
     if (S.favOnly && !m.favorite) return;
+    if (S.game && (m.game || '—') !== S.game) return;
     const d = dayLabel(m.modified);
     if (d !== day) { day = d; html += `<h4 class="day" data-day="${esc(d)}" title="Sélectionner la journée">${esc(d)}</h4>`; }
     S.vis.push(i);
-    html += card(m, i, !q && S.vis.length === 1);
+    html += card(m, i, false);
   });
   // Drop selected items that vanished (deleted elsewhere, renamed).
   const paths = new Set(items.map(m => m.path));
   for (const p of S.sel) if (!paths.has(p)) S.sel.delete(p);
-  const empty = S.favOnly ? 'Aucun favori ici.' : q ? 'Aucun résultat.' : kind === 'clips'
-    ? `Aucun clip pour l'instant. ${S.cfg?.markerHotkey ? `Appuie sur ${esc(S.cfg.markerHotkey)} en jeu pour poser un repère, puis découpe-le depuis Sessions.` : ''}`
-    : 'Aucune session enregistrée.';
+  const empty = S.favOnly ? 'Aucun favori.' : q || S.game ? 'Aucun résultat.' : kind === 'clips' ? 'Aucun clip.' : 'Aucune session.';
   grid.innerHTML = html || `<div class="empty">${empty}</div>`;
   drawSelBar();
 }
@@ -162,7 +153,6 @@ async function deleteSel() {
   toast(`${ok} supprimé${ok > 1 ? 's' : ''}`);
   loadMedia();
 }
-$('#fav-only').addEventListener('click', () => { S.favOnly = !S.favOnly; $('#fav-only').classList.toggle('on', S.favOnly); renderList(); });
 $('#sel-mode').addEventListener('click', () => { S.selMode = !S.selMode; if (!S.selMode) S.sel.clear(); drawSelBar(); });
 $('#sel-all').addEventListener('click', selectAll);
 $('#sel-none').addEventListener('click', () => { clearSel(); drawSelBar(); });
@@ -181,7 +171,75 @@ async function loadMedia() {
   S.sessions = r.sessions || [];
   S.clips = r.clips || [];
   if (S.view === 'clips' || S.view === 'sessions') renderList();
+  renderSide();
 }
+
+/* ---------- volet gauche : son contenu dépend de la page ---------- */
+const pane = $('#pane');
+const hm = t => { const x = new Date(t * 1000); return `${p2(x.getHours())}:${p2(x.getMinutes())}`; };
+const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+function paneRow(m, i) {
+  const ses = S.list === 'sessions', mk = m.markers?.length || 0, d = m.duration || 0;
+  const l2 = ses ? (m.recording ? `<span class="live-t">En cours</span> · depuis ${hm(m.modified - d)}` : `${hm(m.modified - d)} – ${hm(m.modified)} · ${fmtDur(d)}`)
+    : `${fmtDur(d)} · ${hm(m.modified)}`;
+  const l3 = mk ? plural(mk, 'repère') : ses ? 'aucun repère' : esc(m.game || '');
+  return `<div class="s${E.m?.path === m.path ? ' on' : ''}${m.recording ? ' live' : ''}" data-open="${i}">
+<div class="im">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : ''}</div>
+<div><div class="t"><span>${esc(ses ? m.game || m.name : m.name)}</span>${m.favorite ? '<span class="star">&#xE735;</span>' : ''}<span class="sz">${fmtSize(m.size)}</span></div>
+<div class="d">${l2}</div><div class="d">${l3}</div></div></div>`;
+}
+function renderSide() {
+  const v = S.view;
+  const f = (attr, label, n, on) => `<div class="f${on ? ' on' : ''}${attr ? '' : ' static'}" ${attr}><span>${esc(label)}</span><span>${n ?? ''}</span></div>`;
+  let h = '';
+  if (v === 'settings') {
+    h = '<h3>Réglages</h3>' + [...F.querySelectorAll('fieldset')].map(x => f(`data-sec="${x.id}"`, x.querySelector('legend').textContent)).join('');
+  } else if (v === 'clips') {
+    const games = new Map();
+    for (const m of S.clips) games.set(m.game || '—', (games.get(m.game || '—') || 0) + 1);
+    const size = l => l.reduce((a, m) => a + m.size, 0);
+    h = '<h3>Jeux</h3>' + f('data-filter=""', 'Tous', S.clips.length, !S.game && !S.favOnly)
+      + [...games].sort((a, b) => b[1] - a[1]).map(([g, n]) => f(`data-filter="g:${esc(g)}"`, g, n, S.game === g)).join('')
+      + f('data-filter="fav"', '★ Favoris', S.clips.filter(m => m.favorite).length, S.favOnly)
+      + '<h3>Disque</h3>' + f('', 'Clips', fmtSize(size(S.clips))) + f('', 'Sessions', fmtSize(size(S.sessions)))
+      + (S.cfg ? f('', 'Limite', `${S.cfg.maxStorageGb} Go`) : '');
+  } else {
+    const items = S[S.list];
+    h = f('data-all="1"', S.list === 'sessions' ? 'Toutes les sessions' : 'Tous les clips', items.length, v !== 'editor');
+    let day = '';
+    items.forEach((m, i) => {
+      const d = dayLabel(m.modified);
+      if (d !== day) { day = d; h += `<h3>${esc(d)}</h3>`; }
+      h += paneRow(m, i);
+    });
+  }
+  pane.innerHTML = h;
+}
+pane.addEventListener('click', e => {
+  const t = e.target.closest('[data-open], [data-filter], [data-sec], [data-all]');
+  if (!t) return;
+  if (t.dataset.open != null) {
+    const m = S[S.list][t.dataset.open];
+    if (!m || m.recording) return;
+    openEditor(m);
+  } else if (t.dataset.all) show(S.list);
+  else if (t.dataset.sec) document.getElementById(t.dataset.sec).scrollIntoView({ block: 'start' });
+  else {
+    const k = t.dataset.filter;
+    S.favOnly = k === 'fav';
+    S.game = k.startsWith('g:') ? k.slice(2) : null;
+    if (S.view !== 'clips') show('clips'); else { renderList(); renderSide(); }
+  }
+  if (innerWidth < 960) document.body.classList.remove('ouvert');
+});
+const togglePane = () => {
+  const k = innerWidth < 960 ? 'ouvert' : 'replie';
+  const on = document.body.classList.toggle(k);
+  if (k === 'replie') localStorage.setItem('replie', on ? '1' : '');
+};
+if (localStorage.getItem('replie')) document.body.classList.add('replie');
+$('#toggle').addEventListener('click', togglePane);
+document.addEventListener('keydown', e => { if (e.ctrlKey && e.key.toLowerCase() === 'b') { togglePane(); e.preventDefault(); } });
 const loadMediaSoon = () => { clearTimeout(mediaTimer); mediaTimer = setTimeout(loadMedia, 250); };
 
 grid.addEventListener('click', async e => {
@@ -276,6 +334,7 @@ const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
 const markers = () => E.m?.markers || [];
 
 function openEditor(m) {
+  if (S.view === 'editor') closeEditor(); // passage direct d'une vidéo à l'autre depuis le volet
   E.m = m;
   E.dur = m.duration || 0;
   E.inT = 0;
@@ -285,6 +344,7 @@ function openEditor(m) {
   E.first = m.markers?.length ? m.markers[0] : null;
   $('#ed-title').textContent = m.name;
   $('#ed-sub').textContent = `${m.game || '—'} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}`;
+  drawFav();
   $('#clip-name').value = '';
   setCrop(false);
   show('editor');
@@ -309,6 +369,23 @@ function closeEditor() {
 }
 
 $('#ed-back').addEventListener('click', () => show(S.list));
+const drawFav = () => { $('#ed-fav').textContent = E.m?.favorite ? '★ Favori' : '☆ Favori'; $('#ed-fav').classList.toggle('on', !!E.m?.favorite); };
+$('#ed-fav').addEventListener('click', async () => {
+  const m = E.m;
+  if (!m || await call('set_favorite', { path: m.path, on: !m.favorite }) === undefined) return;
+  m.favorite = !m.favorite;
+  drawFav();
+  renderSide();
+});
+$('#ed-reveal').addEventListener('click', () => E.m && call('reveal', { path: E.m.path }));
+$('#ed-del').addEventListener('click', async () => {
+  const m = E.m;
+  if (!m || !await ask(`Supprimer « ${m.name} » ? Il ira dans la corbeille.`)) return;
+  show(S.list); // libère le fichier avant de le supprimer
+  if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
+});
+$('#set-in').addEventListener('click', () => { E.inT = Math.min(V.currentTime, E.outT - 0.1); drawRange(); });
+$('#set-out').addEventListener('click', () => { E.outT = Math.max(V.currentTime, E.inT + 0.1); drawRange(); });
 
 V.addEventListener('loadedmetadata', () => {
   if (Number.isFinite(V.duration) && V.duration > 0) {
@@ -405,9 +482,8 @@ function drawRange() {
 function drawMarks() {
   const box = $('#tl-marks'), ms = markers();
   box.replaceChildren();
-  $('#mk-n').textContent = ms.length ? `(${ms.length})` : '';
-  $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span>Repère ${i + 1} · ${fmtDur(t)}</span><button class="x" title="Supprimer">✕</button></div>`).join('')
-    || '<div class="muted small">Aucun repère. M pour en poser un.</div>';
+  $('#mk-n').textContent = ms.length ? plural(ms.length, 'repère') : 'aucun repère';
+  $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span>${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
   E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
   for (const t of ms) {
@@ -744,7 +820,14 @@ for (const inp of F.querySelectorAll('.hk')) {
 }
 
 /* ---------- init ---------- */
-for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => show(b.dataset.view));
+// Sessions ouvre directement la dernière session terminée, comme un lecteur ; « Toutes les sessions » dans le volet montre la grille.
+for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => {
+  const m = b.dataset.view === 'sessions' && S.sessions.find(x => !x.recording);
+  if (!m) return show(b.dataset.view);
+  if (S.list !== 'sessions') clearSel();
+  S.list = 'sessions';
+  openEditor(m);
+});
 
 (async () => {
   S.cfg = await call('get_config') || null;

@@ -30,11 +30,18 @@ window.__TAURI__ = {
 };
 if (MODE === 'sel') setTimeout(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); }, 300);
 if (MODE === 'settings') setTimeout(() => document.querySelector('[data-view=settings]').click(), 300);
+// Pas de vraie vidéo dans l'aperçu : on masque l'erreur de lecture et on montre la vignette.
+addEventListener('error', e => e.stopImmediatePropagation(), true);
+const [MODE0, OPT] = MODE.split('+');
+if (OPT === 'replie') document.addEventListener('DOMContentLoaded', () => document.body.classList.add('replie'));
+if (OPT === 'ouvert') document.addEventListener('DOMContentLoaded', () => document.body.classList.add('ouvert'));
 const go = v => document.querySelector(`[data-view=${v}]`).click();
-if (MODE === 'sessions') setTimeout(() => go('sessions'), 300);
-if (MODE === 'favoris') setTimeout(() => document.getElementById('fav-only').click(), 300);
-if (MODE === 'stockage') setTimeout(() => { go('settings'); setTimeout(() => document.querySelector('[name=sessionMaxDays]').closest('fieldset').scrollIntoView(), 300); }, 300);
-if (MODE === 'editor') setTimeout(() => {
-  document.querySelector('.card .thumb').click();
-  setTimeout(() => { const v = document.getElementById('video'); v.poster = 't10.jpg'; }, 200);
-}, 300);
+const later = (f, t = 300) => setTimeout(f, t);
+const poster = () => later(() => { const v = document.getElementById('video'); v.poster = document.querySelector('.s.on img')?.getAttribute('src') || 't10.jpg'; }, 150);
+if (MODE0 === 'sel') later(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); });
+if (MODE0 === 'settings') later(() => go('settings'));
+if (MODE0 === 'stockage') later(() => { go('settings'); later(() => document.getElementById('s-store').scrollIntoView()); });
+if (MODE0 === 'sessions') later(() => { go('sessions'); poster(); });
+if (MODE0 === 'grille') later(() => { go('sessions'); later(() => document.querySelector('[data-all]').click(), 100); });
+if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
+if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });

@@ -9,9 +9,12 @@ mkdir -p "$out"
 cp "$here/../../ui/"{index.html,style.css,app.js} "$here/mock.js" "$out/"
 sed -i 's|<script src="app.js" defer></script>|<script src="mock.js"></script><script src="app.js" defer></script>|' "$out/index.html"
 win="$(cygpath -m "$out")"
-for m in "${@:-rec}"; do
+# Mode : nom[+replie|+ouvert][@LxH], ex. sessions+replie@1440x900
+for arg in "${@:-rec}"; do
+  m="${arg%@*}"; size="1280x800"; [ "$arg" != "$m" ] && size="${arg#*@}"
+  name="$(echo "$arg" | tr '+@' '--')"
   "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars \
-    --window-size=1280,800 --virtual-time-budget=2000 --allow-file-access-from-files \
-    --screenshot="$win/shot-$m.png" "file:///$win/index.html#$m" 2>/dev/null
-  echo "$out/shot-$m.png"
+    --window-size="${size/x/,}" --virtual-time-budget=2000 --allow-file-access-from-files \
+    --screenshot="$win/shot-$name.png" "file:///$win/index.html#$m" 2>/dev/null
+  echo "$out/shot-$name.png"
 done

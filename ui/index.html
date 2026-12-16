@@ -8,67 +8,112 @@
 <script src="app.js" defer></script>
 </head>
 <body>
-<aside class="side">
-  <div class="logo"><span class="logo-mark"></span>Clippy</div>
+<header class="bar">
+  <button class="btn flat icon" id="toggle" title="Afficher ou masquer le volet (Ctrl+B)"><i>&#xE700;</i></button>
+  <b class="logo">Clippy</b>
   <nav>
-    <button class="nav on" data-view="clips"><i>&#xE8B2;</i>Clips</button>
-    <button class="nav" data-view="sessions"><i>&#xE714;</i>Sessions</button>
-    <button class="nav" data-view="settings"><i>&#xE713;</i>Réglages</button>
+    <button class="nav" data-view="sessions">Sessions</button>
+    <button class="nav on" data-view="clips">Clips</button>
+    <button class="nav" data-view="settings">Réglages</button>
   </nav>
+  <span class="grow"></span>
   <div class="rec" id="rec">
-    <div class="rec-line"><span class="dot"></span><span id="rec-game">En veille</span></div>
-    <div class="rec-time" id="rec-time"></div>
-    <button class="btn primary wide" id="rec-btn">Enregistrer</button>
-    <div class="hint" id="hint"></div>
+    <span class="dot"></span><span id="rec-game">En veille</span><span class="mono" id="rec-time"></span><span id="hint" hidden></span>
+    <button class="btn" id="rec-btn">Enregistrer</button>
   </div>
-</aside>
+</header>
 
-<main>
-  <section id="list" class="view">
-    <header class="top">
-      <div><h1 id="list-title">Clips</h1><div class="muted" id="list-info"></div></div>
-      <div class="top-r">
-        <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher un nom, un jeu…" spellcheck="false"></label>
-        <button class="btn" id="fav-only" title="Afficher seulement les favoris">Favoris</button>
-        <button class="btn" id="sel-mode" title="Sélectionner plusieurs éléments (Ctrl+clic, Maj+clic)">Sélectionner</button>
+<div class="wrap">
+  <aside class="pane" id="pane"></aside>
+
+  <main>
+    <section id="list" class="view">
+      <div class="ttl"><h1 id="list-title">Clips</h1><span class="m" id="list-info"></span></div>
+      <div class="tools">
+        <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher" spellcheck="false"></label>
+        <span class="grow"></span>
+        <button class="btn" id="sel-mode" title="Ctrl+clic, Maj+clic">Sélectionner</button>
       </div>
-    </header>
-    <div class="grid" id="grid"></div>
-    <div class="selbar" id="selbar" hidden>
-      <span id="sel-n"></span>
-      <span class="grow"></span>
-      <button class="btn" id="sel-all" title="Ctrl+A">Tout sélectionner</button>
-      <button class="btn" id="sel-none" title="Échap">Annuler</button>
-      <button class="btn danger" id="sel-del" title="Suppr">Supprimer</button>
-    </div>
-  </section>
+      <div class="selbar" id="selbar" hidden>
+        <b id="sel-n"></b>
+        <span class="grow"></span>
+        <button class="btn" id="sel-all" title="Ctrl+A">Tout</button>
+        <button class="btn flat" id="sel-none" title="Échap">Annuler</button>
+        <button class="btn danger" id="sel-del" title="Suppr">Supprimer</button>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
 
-  <section id="editor" class="view" hidden>
-    <header class="ed-top">
-      <button class="btn icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>
-      <div class="ed-titles"><h2 id="ed-title"></h2><div class="muted" id="ed-sub"></div></div>
-    </header>
-    <div class="ed-body">
-      <div class="ed-main">
-        <div class="stage" id="stage">
-          <video id="video" preload="metadata"></video>
-          <div class="ov" id="ov" hidden>
-            <div class="crop" id="crop"><span data-c="nw"></span><span data-c="ne"></span><span data-c="sw"></span><span data-c="se"></span></div>
+    <section id="editor" class="view" hidden>
+      <div class="ttl">
+        <button class="btn flat icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>
+        <h1 id="ed-title"></h1><span class="m" id="ed-sub"></span>
+        <span class="grow"></span>
+        <button class="btn" id="ed-fav"></button>
+        <button class="btn flat icon" id="help" title="Raccourcis (H)">?</button>
+        <button class="btn flat" id="ed-reveal">Dossier</button>
+        <button class="btn danger" id="ed-del">Supprimer</button>
+      </div>
+      <div class="player">
+        <div class="pcol">
+          <div class="stage" id="stage">
+            <video id="video" preload="metadata"></video>
+            <div class="ov" id="ov" hidden>
+              <div class="crop" id="crop"><span data-c="nw"></span><span data-c="ne"></span><span data-c="sw"></span><span data-c="se"></span></div>
+            </div>
+          </div>
+          <div class="ctl">
+            <button class="btn" data-skip="-10" title="J">−10 s</button>
+            <button class="btn" data-skip="-5" title="←">−5 s</button>
+            <button class="btn primary icon play" id="play" title="Lecture (Espace)"><i>&#xE768;</i></button>
+            <button class="btn" data-skip="5" title="→">+5 s</button>
+            <button class="btn" data-skip="10" title="L">+10 s</button>
+            <span class="mono" id="time">0:00.0 / 0:00.0</span>
+            <span class="grow"></span>
+            <button class="btn" id="set-in" title="Début de la sélection ici (I)">[ Début</button>
+            <button class="btn" id="set-out" title="Fin de la sélection ici (O)">Fin ]</button>
+            <button class="btn" id="mk-add" title="Poser un repère ici (M)">+ Repère</button>
+            <input type="range" id="vol" min="0" max="1" step="0.05" value="1" title="Volume">
+            <select id="speed" title="Vitesse">
+              <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option>
+            </select>
           </div>
         </div>
-        <div class="ctrls">
-          <button class="btn sm" data-skip="-10" title="Reculer de 10 s (J)">−10 s</button>
-          <button class="btn sm" data-skip="-5" title="Reculer de 5 s (←)">−5 s</button>
-          <button class="btn icon" id="play" title="Lecture (Espace)"><i>&#xE768;</i></button>
-          <button class="btn sm" data-skip="5" title="Avancer de 5 s (→)">+5 s</button>
-          <button class="btn sm" data-skip="10" title="Avancer de 10 s (L)">+10 s</button>
-          <span class="mono" id="time">0:00.0 / 0:00.0</span>
-          <span class="grow"></span>
-          <i class="ico">&#xE767;</i>
-          <input type="range" id="vol" min="0" max="1" step="0.05" value="1" title="Volume">
-          <select id="speed" title="Vitesse">
-            <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option>
-          </select>
+        <aside class="side">
+          <div class="grp">
+          <h4>Sélection</h4>
+          <div class="kv"><span>Début</span><b class="mono" id="in-t">0:00.0</b></div>
+          <div class="kv"><span>Fin</span><b class="mono" id="out-t">0:00.0</b></div>
+          <div class="kv"><span>Durée</span><b class="mono" id="sel-t">0:00.0</b></div>
+          </div><div class="grp">
+          <h4>Segments</h4>
+          <div class="rows" id="seg-list"></div>
+          <button class="btn" id="seg-add" title="Entrée">+ Ajouter la sélection</button>
+          <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
+          <h4 id="tr-h" hidden>Pistes audio</h4>
+          <div class="chips" id="tracks" hidden></div>
+          </div><div class="grp">
+          <h4>Cadre</h4>
+          <label class="chk"><input type="checkbox" id="crop-on"> Recadrer <span class="m mono" id="crop-info"></span></label>
+          <div class="seg" id="ratios">
+            <button data-r="0" class="on">Libre</button><button data-r="1.7778">16:9</button><button data-r="0.5625">9:16</button><button data-r="1">1:1</button><button data-r="0.8">4:5</button>
+          </div>
+          <h4>Format</h4>
+          <div class="seg" id="modes">
+            <label title="Sans réencodage : instantané, coupe sur l'image clé la plus proche, pas de recadrage"><input type="radio" name="mode" value="copy">Rapide</label>
+            <label title="H.264 : lisible partout (Discord, téléphones, réseaux)"><input type="radio" name="mode" value="h264" checked>Compatible</label>
+            <label title="AV1 : le fichier le plus petit, encodage plus long"><input type="radio" name="mode" value="av1">Léger</label>
+          </div>
+          <input id="clip-name" placeholder="Nom du clip" spellcheck="false">
+          <button class="btn primary wide" id="export">Créer le clip</button>
+          </div>
+        </aside>
+      </div>
+      <div class="tlrow">
+        <div class="mknav">
+          <button class="btn icon" id="mk-prev" title="Repère précédent (P)">◀</button>
+          <span id="mk-n"></span>
+          <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
         </div>
         <div class="tl" id="tl">
           <div class="tl-track"></div>
@@ -79,95 +124,52 @@
           <div class="tl-h" data-h="out" id="h-out"></div>
           <div class="tl-ph" id="tl-ph"></div>
         </div>
-        <div class="sel">
-          <span>Début <b id="in-t">0:00.0</b></span>
-          <span>Fin <b id="out-t">0:00.0</b></span>
-          <span>Durée <b id="sel-t">0:00.0</b></span>
-          <span class="grow"></span>
-          <span class="keys">Espace · J/K/L · I/O début/fin · N/P repères · Entrée segment</span>
-          <button class="btn icon sm" id="help" title="Raccourcis (H)">?</button>
-        </div>
       </div>
-      <aside class="ed-panel">
-        <h3>Repères <span id="mk-n"></span></h3>
-        <div class="row2"><button class="btn sm" id="mk-prev" title="Repère précédent (P)">◀ Précédent</button><button class="btn sm" id="mk-next" title="Repère suivant (N)">Suivant ▶</button></div>
-        <button class="btn sm" id="mk-add" title="Poser un repère à la tête de lecture (M)">+ Repère ici</button>
-        <div class="rows" id="mk-list"></div>
-        <h3>Segments</h3>
-        <button class="btn sm" id="seg-add" title="Ajouter la sélection début/fin (Entrée)">+ Ajouter le segment</button>
-        <div class="rows" id="seg-list"></div>
-        <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un seul clip</label>
-        <h3 id="tr-h" hidden>Pistes audio</h3>
-        <div class="chips" id="tracks" hidden></div>
-        <h3>Recadrage</h3>
-        <label class="chk"><input type="checkbox" id="crop-on"> Recadrer</label>
-        <div class="seg" id="ratios">
-          <button data-r="0" class="on">Libre</button><button data-r="1.7778">16:9</button><button data-r="0.5625">9:16</button><button data-r="1">1:1</button><button data-r="0.8">4:5</button>
-        </div>
-        <div class="muted small" id="crop-info"></div>
-        <h3>Export</h3>
-        <input id="clip-name" placeholder="Nom du clip (optionnel)" spellcheck="false">
-        <div class="modes" id="modes">
-          <label><input type="radio" name="mode" value="copy"><span><b>Rapide</b> (sans réencodage)<small>Instantané, qualité d'origine. Coupe sur l'image clé la plus proche, pas de recadrage.</small></span></label>
-          <label><input type="radio" name="mode" value="h264" checked><span><b>Compatible</b> H.264<small>MP4 lisible partout : Discord, téléphones, réseaux sociaux.</small></span></label>
-          <label><input type="radio" name="mode" value="av1"><span><b>Léger</b> AV1<small>Le fichier le plus petit, encodage plus long, lecteurs récents.</small></span></label>
-        </div>
-        <button class="btn primary wide" id="export">Créer le clip</button>
-      </aside>
-    </div>
-  </section>
+      <div class="rows mklist" id="mk-list"></div>
+    </section>
 
-  <section id="settings" class="view" hidden>
-    <header class="top"><div><h1>Réglages</h1><div class="muted">Chaque changement est enregistré et appliqué tout de suite.</div></div></header>
-    <form id="cfg" class="cfg" autocomplete="off">
-      <fieldset><legend>Enregistrement</legend>
-        <label>Images par seconde<select name="fps"><option>30</option><option>60</option><option>120</option><option>144</option></select></label>
-        <label>Qualité <span class="muted" id="q-val"></span>
-          <input type="range" name="quality" min="18" max="45" step="1">
-          <span class="scale"><span>Max</span><span>Légère</span></span></label>
-        <label>Micro<select name="mic"><option value="">Aucun</option></select></label>
-        <p class="note">Pistes audio séparées : Tout, Jeu, Discord, Micro. Tu choisis lesquelles garder à l'export.</p>
-      </fieldset>
-      <fieldset><legend>Raccourcis</legend>
-        <label>Marqueur<span class="hk-row"><input class="hk" name="markerHotkey" readonly placeholder="Désactivé"><button type="button" class="btn icon hk-x" title="Désactiver">✕</button></span></label>
-        <p class="note">Marqueur : pose un repère sans rien couper. Tu iras de repère en repère dans l'éditeur.</p>
-        <label>Clip instantané<span class="hk-row"><input class="hk" name="clipHotkey" readonly placeholder="Désactivé"><button type="button" class="btn icon hk-x" title="Désactiver">✕</button></span></label>
-        <p class="note">Clip : crée tout de suite un clip, selon le mode choisi plus bas. En mode début/fin, c'est la touche de début.</p>
-        <label class="m-ss">Fin de clip<span class="hk-row"><input class="hk" name="clipEndHotkey" readonly placeholder="Même touche que le début"><button type="button" class="btn icon hk-x" title="Même touche que le début">✕</button></span></label>
-        <p class="note m-ss">Fin de clip : touche séparée pour fermer le clip (ex. Alt+Num1 pour commencer, Alt+Num2 pour finir). Vide = la touche de clip sert aux deux.</p>
-        <label>Enregistrement manuel<span class="hk-row"><input class="hk" name="recordHotkey" readonly placeholder="Désactivé"><button type="button" class="btn icon hk-x" title="Désactiver">✕</button></span></label>
-        <p class="note">Enregistrer : démarre ou arrête l'enregistrement à la main.</p>
-      </fieldset>
-      <fieldset><legend>Clips instantanés</legend>
-        <label>Mode du raccourci clip<select name="clipMode"><option value="last">Garder les dernières secondes (1 appui)</option><option value="startstop">Début puis fin (2 appuis)</option></select></label>
-        <label class="m-last">Secondes avant<input type="number" name="clipBefore" min="1" max="600"></label>
-        <label class="m-last">Secondes après<input type="number" name="clipAfter" min="0" max="600"></label>
-        <label class="m-ss">Secondes ajoutées avant le 1er appui<input type="number" name="clipPreroll" min="0" max="600"></label>
-        <p class="note m-ss">1er appui : le clip commence (avec ces secondes en plus). 2e appui : il s'arrête. Sinon il se ferme à la fin de la session.</p>
-        <p class="note">Avant/après servent aussi à la sélection autour d'un repère dans l'éditeur.</p>
-      </fieldset>
-      <fieldset><legend>Détection</legend>
-        <p class="note">Clippy enregistre automatiquement toute application plein écran ou fenêtrée sans bordure qui n'est pas dans la liste noire (navigateurs, lecteurs vidéo…). Ajoute ici les jeux fenêtrés à toujours enregistrer.</p>
-        <label>Toujours enregistrer (un .exe par ligne)<textarea name="whitelist" rows="4" placeholder="GTA5.exe" spellcheck="false"></textarea></label>
-        <label>Ne jamais enregistrer (un .exe par ligne)<textarea name="blacklist" rows="4" placeholder="chrome.exe" spellcheck="false"></textarea></label>
-      </fieldset>
-      <fieldset><legend>Stockage</legend>
-        <label>Dossier vidéos<input name="videosDir" spellcheck="false"></label>
-        <label>Limite des sessions (Go)<input type="number" name="maxStorageGb" min="1" step="1" title="Au-delà, les sessions les plus anciennes sont supprimées, sauf les favoris"></label>
-        <label>Supprimer les sessions après (jours)<input type="number" name="sessionMaxDays" min="0" step="1" title="0 = jamais. Les favoris sont gardés."></label>
-        <label>Supprimer les clips après (jours)<input type="number" name="clipMaxDays" min="0" step="1" title="0 = jamais. Ils vont dans la corbeille. Les favoris sont gardés."></label>
-      </fieldset>
-      <fieldset><legend>Système</legend>
-        <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>
-        <label class="chk"><input type="checkbox" name="sounds"> Sons de confirmation</label>
-        <details><summary>Avancé</summary>
-          <label>Encodeur<input name="encoder" spellcheck="false"></label>
-          <label>Chemin de ffmpeg<input name="ffmpeg" spellcheck="false"></label>
-        </details>
-      </fieldset>
-    </form>
-  </section>
-</main>
+    <section id="settings" class="view" hidden>
+      <div class="ttl"><h1>Réglages</h1></div>
+      <form id="cfg" class="cfg" autocomplete="off">
+        <fieldset id="s-rec"><legend>Enregistrement</legend>
+          <label class="r"><span>Images par seconde</span><select name="fps"><option>30</option><option>60</option><option>120</option><option>144</option></select></label>
+          <label class="r"><span>Qualité <span class="mono" id="q-val"></span></span><span class="qual"><input type="range" name="quality" min="18" max="45" step="1"><span class="scale"><span>Max</span><span>Légère</span></span></span></label>
+        </fieldset>
+        <fieldset id="s-keys"><legend>Raccourcis</legend>
+          <label class="r"><span>Repère</span><span class="hk-row"><input class="hk" name="markerHotkey" readonly placeholder="Désactivé"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button></span></label>
+          <label class="r"><span>Clip instantané</span><span class="hk-row"><input class="hk" name="clipHotkey" readonly placeholder="Désactivé"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button></span></label>
+          <label class="r m-ss"><span>Fin du clip</span><span class="hk-row"><input class="hk" name="clipEndHotkey" readonly placeholder="Même touche" title="Vide : la touche de clip sert aussi à finir"><button type="button" class="btn flat icon hk-x" title="Même touche que le début">✕</button></span></label>
+          <label class="r"><span>Démarrer / arrêter</span><span class="hk-row"><input class="hk" name="recordHotkey" readonly placeholder="Désactivé"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button></span></label>
+        </fieldset>
+        <fieldset id="s-clip"><legend>Clips instantanés</legend>
+          <label class="r"><span>Mode</span><select name="clipMode"><option value="last">1 appui : les dernières secondes</option><option value="startstop">2 appuis : début puis fin</option></select></label>
+          <label class="r m-last"><span>Secondes avant</span><input type="number" name="clipBefore" min="1" max="600"></label>
+          <label class="r m-last"><span>Secondes après</span><input type="number" name="clipAfter" min="0" max="600"></label>
+          <label class="r m-ss"><span>Secondes ajoutées avant</span><input type="number" name="clipPreroll" min="0" max="600" title="Ajoutées avant le 1er appui"></label>
+        </fieldset>
+        <fieldset id="s-audio"><legend>Audio</legend>
+          <label class="r"><span>Micro</span><select name="mic"><option value="">Aucun</option></select></label>
+        </fieldset>
+        <fieldset id="s-detect"><legend>Détection des jeux</legend>
+          <label class="r top"><span>Toujours enregistrer</span><textarea name="whitelist" rows="3" placeholder="GTA5.exe" spellcheck="false" title="Un .exe par ligne. Les jeux plein écran sont détectés tout seuls."></textarea></label>
+          <label class="r top"><span>Ne jamais enregistrer</span><textarea name="blacklist" rows="3" placeholder="chrome.exe" spellcheck="false" title="Un .exe par ligne"></textarea></label>
+        </fieldset>
+        <fieldset id="s-store"><legend>Stockage</legend>
+          <label class="r"><span>Dossier</span><input name="videosDir" spellcheck="false"></label>
+          <label class="r"><span>Supprimer les sessions après</span><span class="unit"><input type="number" name="sessionMaxDays" min="0" step="1" title="0 = jamais. Les favoris sont gardés."> jours</span></label>
+          <label class="r"><span>Limite des sessions</span><span class="unit"><input type="number" name="maxStorageGb" min="1" step="1" title="Au-delà, les plus anciennes sont supprimées, sauf les favoris"> Go</span></label>
+          <label class="r"><span>Supprimer les clips après</span><span class="unit"><input type="number" name="clipMaxDays" min="0" step="1" title="0 = jamais. Ils vont à la corbeille. Les favoris sont gardés."> jours</span></label>
+        </fieldset>
+        <fieldset id="s-sys"><legend>Système</legend>
+          <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>
+          <label class="chk"><input type="checkbox" name="sounds"> Sons de confirmation</label>
+          <label class="r"><span>Encodeur</span><input name="encoder" spellcheck="false"></label>
+          <label class="r"><span>Chemin de ffmpeg</span><input name="ffmpeg" spellcheck="false"></label>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+</div>
 
 <dialog id="modal">
   <form method="dialog">
@@ -180,14 +182,14 @@
     <h2>Raccourcis de l'éditeur</h2>
     <dl class="keys-list">
       <dt>Espace / K</dt><dd>Lecture / pause</dd>
-      <dt>J / L</dt><dd>Reculer / avancer de 10 s</dd>
-      <dt>← / →</dt><dd>Reculer / avancer de 5 s</dd>
+      <dt>J / L</dt><dd>−10 s / +10 s</dd>
+      <dt>← / →</dt><dd>−5 s / +5 s</dd>
       <dt>, / .</dt><dd>Image précédente / suivante</dd>
       <dt>I / O</dt><dd>Début / fin de la sélection</dd>
       <dt>P / N</dt><dd>Repère précédent / suivant</dd>
-      <dt>M</dt><dd>Poser un repère ici</dd>
+      <dt>M</dt><dd>Poser un repère</dd>
       <dt>Entrée</dt><dd>Ajouter la sélection aux segments</dd>
-      <dt>H</dt><dd>Afficher cette aide</dd>
+      <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>
     <div class="row-end"><button class="btn">Fermer</button></div>
   </form>
