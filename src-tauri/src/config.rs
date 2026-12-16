@@ -1,0 +1,125 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Config {
+    pub videos_dir: String,
+    pub clip_hotkey: String,
+    pub record_hotkey: String,
+    pub clip_before: f64,
+    pub clip_after: f64,
+    pub fps: u32,
+    /// CQ de l'encodeur : plus bas = meilleure qualité, fichiers plus gros.
+    pub quality: u32,
+    pub mic: String,
+    pub max_storage_gb: f64,
+    pub whitelist: Vec<String>,
+    pub blacklist: Vec<String>,
+    pub autostart: bool,
+    pub sounds: bool,
+    pub encoder: String,
+    pub ffmpeg: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let videos = std::env::var("USERPROFILE").map(|p| format!("{p}\\Videos\\Clippy")).unwrap_or_else(|_| "C:\\Clippy".into());
+        Config {
+            videos_dir: videos,
+            clip_hotkey: "F8".into(),
+            record_hotkey: "F9".into(),
+            clip_before: 30.0,
+            clip_after: 5.0,
+            fps: 60,
+            quality: 34,
+            mic: String::new(),
+            max_storage_gb: 150.0,
+            whitelist: ["GTA5.exe", "GTA5_Enhanced.exe", "*GTAProcess.exe"].map(String::from).to_vec(),
+            blacklist: [
+                // navigateurs
+                "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe", "arc.exe", "zen.exe", "librewolf.exe",
+                // vidéo / musique
+                "vlc.exe", "mpv.exe", "mpc-hc64.exe", "mpc-be64.exe", "PotPlayerMini64.exe", "wmplayer.exe", "Video.UI.exe",
+                "Microsoft.Media.Player.exe", "ApplicationFrameHost.exe", "Spotify.exe", "Netflix.exe", "stremio.exe",
+                // outils / système
+                "explorer.exe", "Discord.exe", "obs64.exe", "Medal.exe", "clippy.exe", "claude.exe", "steamwebhelper.exe",
+                "ms-teams.exe", "Zoom.exe", "POWERPNT.EXE", "Code.exe", "Taskmgr.exe", "LockApp.exe", "SearchHost.exe",
+                "ShellExperienceHost.exe", "StartMenuExperienceHost.exe", "TextInputHost.exe", "ScreenClippingHost.exe",
+                "NVIDIA Overlay.exe", "parsecd.exe",
+            ]
+            .map(String::from)
+            .to_vec(),
+            autostart: true,
+            sounds: true,
+            encoder: "av1_nvenc".into(),
+            ffmpeg: "ffmpeg".into(),
+        }
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    let d = PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("Clippy");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+impl Config {
+    pub fn load() -> Config {
+        std::fs::read(data_dir().join("config.json")).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()).unwrap_or_default().normalized()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        std::fs::write(data_dir().join("config.json"), serde_json::to_vec_pretty(self)?)
+    }
+
+    pub fn normalized(mut self) -> Config {
+        self.clip_before = self.clip_before.clamp(1.0, 600.0);
+        self.clip_after = self.clip_after.clamp(0.0, 120.0);
+        self.fps = self.fps.clamp(15, 240);
+        self.quality = self.quality.clamp(10, 51);
+        self.max_storage_gb = self.max_storage_gb.max(1.0);
+        for l in [&mut self.whitelist, &mut self.blacklist] {
+            l.iter_mut().for_each(|s| *s = s.trim().to_string());
+            l.retain(|s| !s.is_empty());
+        }
+        if self.videos_dir.trim().is_empty() {
+            self.videos_dir = Config::default().videos_dir;
+        }
+        self
+    }
+
+    pub fn sessions_dir(&self) -> PathBuf {
+        let d = PathBuf::from(&self.videos_dir).join("Sessions");
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    pub fn clips_dir(&self) -> PathBuf {
+        let d = PathBuf::from(&self.videos_dir).join("Clips");
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+}
+
+/// Correspondance insensible à la casse, avec un `*` optionnel en début ou fin.
+pub fn matches(pattern: &str, exe: &str) -> bool {
+    let (p, e) = (pattern.to_lowercase(), exe.to_lowercase());
+    match (p.strip_prefix('*'), p.strip_suffix('*')) {
+        (Some(suffix), _) => e.ends_with(suffix),
+        (_, Some(prefix)) => e.starts_with(prefix),
+        _ => p == e,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pattern_matching() {
+        assert!(matches("GTA5.exe", "gta5.EXE"));
+        assert!(matches("*GTAProcess.exe", "FiveM_b3258_GTAProcess.exe"));
+        assert!(matches("FiveM*", "FiveM_b3258_GTAProcess.exe"));
+        assert!(!matches("GTA5.exe", "GTA5_Enhanced.exe"));
+    }
+}

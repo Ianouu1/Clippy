@@ -1,0 +1,186 @@
+//! Tout ce qui parle à Win32 : détection du jeu au premier plan, écrans DXGI, raccourcis globaux, divers.
+use crate::config::{matches, Config};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::System::Threading::{
+    GetCurrentThreadId, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+};
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowThreadProcessId,
+    PostThreadMessageW, MB_ICONHAND, MB_OK, MSG, WM_APP, WM_HOTKEY,
+};
+
+pub struct Foreground {
+    pub pid: u32,
+    pub exe: String,
+    pub monitor: RECT,
+    pub fullscreen: bool,
+}
+
+/// Fenêtre au premier plan + infos utiles. Coût : quelques appels système, ~µs.
+pub fn foreground() -> Option<Foreground> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_invalid() {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..n]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            return None;
+        }
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let m = mi.rcMonitor;
+        let mut r = RECT::default();
+        let _ = GetWindowRect(hwnd, &mut r);
+        // Plein écran ou fenêtré sans bordure : la fenêtre couvre tout l'écran.
+        let covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        let exclusive = SHQueryUserNotificationState().map(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN).unwrap_or(false);
+        Some(Foreground { pid, exe: exe_name(pid).unwrap_or_default(), monitor: m, fullscreen: covers || exclusive })
+    }
+}
+
+/// Un jeu = liste blanche, ou plein écran hors liste noire. Un process illisible (anti-cheat) passe si plein écran.
+pub fn is_game(fg: &Foreground, cfg: &Config) -> bool {
+    if cfg.whitelist.iter().any(|p| matches(p, &fg.exe)) {
+        return true;
+    }
+    fg.fullscreen && !cfg.blacklist.iter().any(|p| matches(p, &fg.exe))
+}
+
+pub fn exe_name(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(h);
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        ok.then(|| path.rsplit('\\').next().unwrap_or_default().to_string())
+    }
+}
+
+pub fn process_alive(pid: u32) -> bool {
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            // Accès refusé = le process existe encore (protégé). Sinon il a disparu.
+            return windows::core::Error::from_win32().code().0 as u32 == 0x80070005;
+        };
+        let mut code = 0;
+        let alive = GetExitCodeProcess(h, &mut code).is_ok() && code == 259; // STILL_ACTIVE
+        let _ = CloseHandle(h);
+        alive
+    }
+}
+
+/// Index de sortie DXGI (adaptateur 0, celui qu'utilise ddagrab) de l'écran donné.
+pub fn output_index(monitor: RECT) -> u32 {
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return 0 };
+        let Ok(adapter) = factory.EnumAdapters1(0) else { return 0 };
+        let mut i = 0;
+        while let Ok(out) = adapter.EnumOutputs(i) {
+            if out.GetDesc().map(|d| d.DesktopCoordinates == monitor).unwrap_or(false) {
+                return i;
+            }
+            i += 1;
+        }
+        0
+    }
+}
+
+pub fn beep(ok: bool) {
+    unsafe {
+        let _ = MessageBeep(if ok { MB_OK } else { MB_ICONHAND });
+    }
+}
+
+/// "Ctrl+Shift+F8" -> (modificateurs, code de touche virtuelle)
+pub fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+    let mut mods = MOD_NOREPEAT;
+    let mut vk = None;
+    for part in s.split('+').map(|p| p.trim().to_uppercase()) {
+        match part.as_str() {
+            "CTRL" | "CONTROL" => mods |= MOD_CONTROL,
+            "ALT" => mods |= MOD_ALT,
+            "SHIFT" | "MAJ" => mods |= MOD_SHIFT,
+            "WIN" => mods |= MOD_WIN,
+            k if k.len() > 1 && k.starts_with('F') => {
+                let n: u32 = k[1..].parse().ok().filter(|n| (1..=24).contains(n))?;
+                vk = Some(0x6F + n);
+            }
+            k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => vk = Some(k.as_bytes()[0] as u32),
+            _ => return None,
+        }
+    }
+    Some((mods, vk?))
+}
+
+pub const HOTKEY_CLIP: i32 = 1;
+pub const HOTKEY_RECORD: i32 = 2;
+
+/// Fil des raccourcis globaux. `reload` est appelé à chaque WM_APP pour relire les touches.
+pub fn hotkey_loop(keys: impl Fn() -> (String, String), on_hotkey: impl Fn(i32), thread_id: &std::sync::atomic::AtomicU32) {
+    unsafe {
+        thread_id.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
+        let register = || {
+            let (clip, rec) = keys();
+            for (id, k) in [(HOTKEY_CLIP, clip), (HOTKEY_RECORD, rec)] {
+                let _ = UnregisterHotKey(None, id);
+                if let Some((m, vk)) = parse_hotkey(&k) {
+                    let _ = RegisterHotKey(None, id, m, vk);
+                }
+            }
+        };
+        register();
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            match msg.message {
+                WM_HOTKEY => on_hotkey(msg.wParam.0 as i32),
+                WM_APP => register(),
+                _ => {}
+            }
+        }
+    }
+}
+
+pub fn reload_hotkeys(thread_id: u32) {
+    unsafe {
+        let _ = PostThreadMessageW(thread_id, WM_APP, WPARAM(0), LPARAM(0));
+    }
+}
+
+/// Horodatage local "2026-12-16 21-04-33" pour les noms de fichiers.
+pub fn local_stamp() -> String {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hotkeys() {
+        assert_eq!(parse_hotkey("F8").unwrap().1, 0x77);
+        let (m, vk) = parse_hotkey("Ctrl+Shift+K").unwrap();
+        assert_eq!(vk, 'K' as u32);
+        assert_eq!(m, MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT);
+        assert!(parse_hotkey("Alt+").is_none());
+        assert!(parse_hotkey("F25").is_none());
+    }
+}

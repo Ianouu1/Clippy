@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clippy</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<aside class="side">
+  <div class="logo"><span class="logo-mark"></span>Clippy</div>
+  <nav>
+    <button class="nav on" data-view="clips"><i>&#xE8B2;</i>Clips</button>
+    <button class="nav" data-view="sessions"><i>&#xE714;</i>Sessions</button>
+    <button class="nav" data-view="settings"><i>&#xE713;</i>Réglages</button>
+  </nav>
+  <div class="rec" id="rec">
+    <div class="rec-line"><span class="dot"></span><span id="rec-game">Inactif</span></div>
+    <div class="rec-time" id="rec-time"></div>
+    <button class="btn primary wide" id="rec-btn">Enregistrer</button>
+    <div class="hint" id="hint"></div>
+  </div>
+</aside>
+
+<main>
+  <section id="list" class="view">
+    <header class="top">
+      <div><h1 id="list-title">Clips</h1><div class="muted" id="list-info"></div></div>
+      <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher un nom, un jeu…" spellcheck="false"></label>
+    </header>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="editor" class="view" hidden>
+    <header class="ed-top">
+      <button class="btn icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>
+      <div class="ed-titles"><h2 id="ed-title"></h2><div class="muted" id="ed-sub"></div></div>
+    </header>
+    <div class="ed-body">
+      <div class="ed-main">
+        <div class="stage" id="stage">
+          <video id="video" preload="metadata"></video>
+          <div class="ov" id="ov" hidden>
+            <div class="crop" id="crop"><span data-c="nw"></span><span data-c="ne"></span><span data-c="sw"></span><span data-c="se"></span></div>
+          </div>
+        </div>
+        <div class="ctrls">
+          <button class="btn icon" id="play" title="Lecture (Espace)"><i>&#xE768;</i></button>
+          <span class="mono" id="time">0:00.0 / 0:00.0</span>
+          <span class="grow"></span>
+          <i class="ico">&#xE767;</i>
+          <input type="range" id="vol" min="0" max="1" step="0.05" value="1" title="Volume">
+          <select id="speed" title="Vitesse">
+            <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option>
+          </select>
+        </div>
+        <div class="tl" id="tl">
+          <div class="tl-track"></div>
+          <div class="tl-range" id="tl-range"></div>
+          <div id="tl-marks"></div>
+          <div class="tl-h" data-h="in" id="h-in"></div>
+          <div class="tl-h" data-h="out" id="h-out"></div>
+          <div class="tl-ph" id="tl-ph"></div>
+        </div>
+        <div class="sel">
+          <span>Début <b id="in-t">0:00.0</b></span>
+          <span>Fin <b id="out-t">0:00.0</b></span>
+          <span>Durée <b id="sel-t">0:00.0</b></span>
+          <span class="grow"></span>
+          <span class="keys">Espace · ←/→ ±5 s · ,/. image · I/O début/fin</span>
+        </div>
+      </div>
+      <aside class="ed-panel">
+        <h3>Recadrage</h3>
+        <label class="chk"><input type="checkbox" id="crop-on"> Recadrer</label>
+        <div class="seg" id="ratios">
+          <button data-r="0" class="on">Libre</button><button data-r="1.7778">16:9</button><button data-r="0.5625">9:16</button><button data-r="1">1:1</button><button data-r="0.8">4:5</button>
+        </div>
+        <div class="muted small" id="crop-info"></div>
+        <h3>Export</h3>
+        <input id="clip-name" placeholder="Nom du clip (optionnel)" spellcheck="false">
+        <div class="modes" id="modes">
+          <label><input type="radio" name="mode" value="copy"><span><b>Rapide</b> (sans réencodage)<small>Instantané, qualité d'origine. Coupe sur l'image clé la plus proche, pas de recadrage.</small></span></label>
+          <label><input type="radio" name="mode" value="h264" checked><span><b>Compatible</b> H.264<small>MP4 lisible partout : Discord, téléphones, réseaux sociaux.</small></span></label>
+          <label><input type="radio" name="mode" value="av1"><span><b>Léger</b> AV1<small>Le fichier le plus petit, encodage plus long, lecteurs récents.</small></span></label>
+        </div>
+        <button class="btn primary wide" id="export">Créer le clip</button>
+      </aside>
+    </div>
+  </section>
+
+  <section id="settings" class="view" hidden>
+    <header class="top"><div><h1>Réglages</h1><div class="muted">Les raccourcis et l'autostart s'appliquent immédiatement.</div></div></header>
+    <form id="cfg" class="cfg" autocomplete="off">
+      <fieldset><legend>Enregistrement</legend>
+        <label>Images par seconde<select name="fps"><option>30</option><option>60</option><option>120</option><option>144</option></select></label>
+        <label>Qualité <span class="muted" id="q-val"></span>
+          <input type="range" name="quality" min="18" max="45" step="1">
+          <span class="scale"><span>Max</span><span>Légère</span></span></label>
+        <label>Micro<select name="mic"><option value="">Aucun</option></select></label>
+      </fieldset>
+      <fieldset><legend>Clips</legend>
+        <label>Raccourci clip<input class="hk" name="clipHotkey" readonly></label>
+        <label>Secondes avant<input type="number" name="clipBefore" min="1" max="600"></label>
+        <label>Secondes après<input type="number" name="clipAfter" min="0" max="600"></label>
+      </fieldset>
+      <fieldset><legend>Détection</legend>
+        <label>Raccourci enregistrement manuel<input class="hk" name="recordHotkey" readonly></label>
+        <p class="note">Clippy enregistre automatiquement toute application plein écran ou fenêtrée sans bordure qui n'est pas dans la liste noire (navigateurs, lecteurs vidéo…). Ajoute ici les jeux fenêtrés à toujours enregistrer.</p>
+        <label>Toujours enregistrer (un .exe par ligne)<textarea name="whitelist" rows="4" placeholder="GTA5.exe" spellcheck="false"></textarea></label>
+        <label>Ne jamais enregistrer (un .exe par ligne)<textarea name="blacklist" rows="4" placeholder="chrome.exe" spellcheck="false"></textarea></label>
+      </fieldset>
+      <fieldset><legend>Stockage</legend>
+        <label>Dossier vidéos<input name="videosDir" spellcheck="false"></label>
+        <label>Limite des sessions (Go)<input type="number" name="maxStorageGb" min="1" step="1"></label>
+        <p class="note">Au-delà, les sessions les plus anciennes sont supprimées. Les clips ne sont jamais supprimés automatiquement.</p>
+      </fieldset>
+      <fieldset><legend>Système</legend>
+        <label class="chk"><input type="checkbox" name="autostart"> Lancer au démarrage de Windows</label>
+        <label class="chk"><input type="checkbox" name="sounds"> Sons de confirmation</label>
+        <details><summary>Avancé</summary>
+          <label>Encodeur<input name="encoder" spellcheck="false"></label>
+          <label>Chemin de ffmpeg<input name="ffmpeg" spellcheck="false"></label>
+        </details>
+      </fieldset>
+      <div class="save"><button class="btn primary">Enregistrer</button></div>
+    </form>
+  </section>
+</main>
+
+<dialog id="modal">
+  <form method="dialog">
+    <p id="modal-text"></p>
+    <div class="row-end"><button class="btn" value="">Annuler</button><button class="btn danger" value="ok">Supprimer</button></div>
+  </form>
+</dialog>
+<div id="toasts"></div>
+</body>
+</html>

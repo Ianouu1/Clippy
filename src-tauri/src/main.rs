@@ -1,0 +1,199 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod media;
+mod recorder;
+mod win;
+
+use config::Config;
+use recorder::{Shared, Status};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+
+type Sh<'a> = State<'a, Arc<Shared>>;
+
+/// Les commandes ne touchent qu'aux fichiers du dossier vidéos.
+fn owned(sh: &Shared, path: &Path) -> Result<PathBuf, String> {
+    let root = std::fs::canonicalize(&sh.cfg().videos_dir).map_err(|e| e.to_string())?;
+    let p = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    if !p.starts_with(&root) {
+        return Err("Fichier hors du dossier Clippy".into());
+    }
+    if sh.recording_path().is_some_and(|r| std::fs::canonicalize(r).ok() == Some(p.clone())) {
+        return Err("Enregistrement en cours".into());
+    }
+    Ok(path.to_path_buf())
+}
+
+#[derive(serde::Serialize)]
+struct MediaLists {
+    sessions: Vec<media::Media>,
+    clips: Vec<media::Media>,
+}
+
+#[tauri::command]
+fn list_media(sh: Sh) -> MediaLists {
+    let (sessions, clips) = media::list(&sh.cfg(), sh.recording_path().as_deref());
+    MediaLists { sessions, clips }
+}
+
+#[tauri::command]
+fn status(sh: Sh) -> Status {
+    sh.status()
+}
+
+#[tauri::command]
+fn toggle_recording(app: AppHandle, sh: Sh) -> Status {
+    recorder::toggle(&app, &sh)
+}
+
+#[tauri::command]
+async fn export_clip(app: AppHandle, sh: Sh<'_>, src: PathBuf, start: f64, end: f64, crop: Option<media::Crop>, mode: String, name: String) -> Result<PathBuf, String> {
+    let src = owned(&sh, &src)?;
+    let cfg = sh.cfg();
+    let out = tauri::async_runtime::spawn_blocking(move || media::export(&cfg, &src, start, end, crop, &mode, &name))
+        .await
+        .map_err(|e| e.to_string())??;
+    let _ = app.emit("media-changed", ());
+    Ok(out)
+}
+
+#[tauri::command]
+fn delete_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
+    media::remove(&owned(&sh, &path)?, true);
+    let _ = app.emit("media-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn rename_media(app: AppHandle, sh: Sh, path: PathBuf, new_name: String) -> Result<PathBuf, String> {
+    let to = media::rename(&owned(&sh, &path)?, &new_name)?;
+    let _ = app.emit("media-changed", ());
+    Ok(to)
+}
+
+#[tauri::command]
+fn reveal(sh: Sh, path: PathBuf) -> Result<(), String> {
+    let root = std::fs::canonicalize(&sh.cfg().videos_dir).map_err(|e| e.to_string())?;
+    let p = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !p.starts_with(root) {
+        return Err("Fichier hors du dossier Clippy".into());
+    }
+    let mut arg = std::ffi::OsString::from("/select,");
+    arg.push(&path);
+    std::process::Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_config(sh: Sh) -> Config {
+    sh.cfg()
+}
+
+#[tauri::command]
+fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
+    let cfg = config.normalized();
+    cfg.save().map_err(|e| e.to_string())?;
+    apply_autostart(cfg.autostart);
+    *sh.cfg.lock().unwrap() = cfg.clone();
+    win::reload_hotkeys(sh.hotkey_thread.load(std::sync::atomic::Ordering::SeqCst));
+    Ok(cfg)
+}
+
+#[tauri::command]
+async fn list_mics(sh: Sh<'_>) -> Result<Vec<String>, String> {
+    let cfg = sh.cfg();
+    tauri::async_runtime::spawn_blocking(move || media::list_mics(&cfg)).await.map_err(|e| e.to_string())
+}
+
+fn apply_autostart(on: bool) {
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    let mut c = std::process::Command::new("reg");
+    if on {
+        let exe = std::env::current_exe().unwrap_or_default();
+        c.args(["add", key, "/v", "Clippy", "/t", "REG_SZ", "/f", "/d"]).arg(format!("\"{}\" --hidden", exe.display()));
+    } else {
+        c.args(["delete", key, "/v", "Clippy", "/f"]);
+    }
+    let _ = c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).creation_flags(recorder::NO_WINDOW).status();
+}
+
+/// La fenêtre est détruite à la fermeture (WebView2 libère sa RAM) et recréée à la demande.
+fn open_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("Clippy")
+        .inner_size(1200.0, 780.0)
+        .min_inner_size(900.0, 600.0)
+        .build();
+}
+
+fn quit(app: &AppHandle) {
+    let sh = app.state::<Arc<Shared>>().inner().clone();
+    if let Some(rec) = sh.rec.lock().unwrap().take() {
+        recorder::finish(app, &sh, rec);
+    }
+    app.exit(0);
+}
+
+fn main() {
+    let cfg = Config::load();
+    if !config::data_dir().join("config.json").exists() {
+        let _ = cfg.save();
+    }
+    apply_autostart(cfg.autostart);
+    let shared = Shared::new(cfg);
+    let hidden = std::env::args().any(|a| a == "--hidden");
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
+        .manage(shared.clone())
+        .invoke_handler(tauri::generate_handler![
+            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics
+        ])
+        .setup(move |app| {
+            let h = app.handle().clone();
+            let open = MenuItem::with_id(app, "open", "Ouvrir Clippy", true, None::<&str>)?;
+            let rec = MenuItem::with_id(app, "rec", "Enregistrer / Arrêter", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
+            TrayIconBuilder::with_id("tray")
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Clippy")
+                .menu(&Menu::with_items(app, &[&open, &rec, &quit_i])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id().as_ref() {
+                    "open" => open_window(app),
+                    "rec" => drop(recorder::toggle(app, &app.state::<Arc<Shared>>())),
+                    "quit" => quit(app),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        open_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            recorder::spawn(h.clone(), shared.clone());
+            if !hidden {
+                open_window(&h);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("démarrage de Clippy");
+
+    app.run(|_, e| {
+        // Fermer la fenêtre ne quitte pas : Clippy reste dans la zone de notification.
+        if let RunEvent::ExitRequested { api, code: None, .. } = e {
+            api.prevent_exit();
+        }
+    });
+}
