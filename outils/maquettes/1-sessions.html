@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · maquette 1 · Sessions</title>
+<style>
+:root{--bg:#161719;--panel:#1d1e21;--line:#2b2d31;--ink:#ecebe8;--ink2:#a8a6a2;--rec:#e5484d;--sel:#ecebe8;--mk:#f0b429}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI",sans-serif;height:100vh;display:grid;grid-template-rows:44px 1fr;font-variant-numeric:tabular-nums}
+.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px}
+header{display:flex;align-items:center;gap:20px;padding:0 16px;border-bottom:1px solid var(--line)}
+header b{font-size:14px;letter-spacing:.01em}
+header nav{display:flex;gap:2px}
+header nav a{padding:6px 10px;color:var(--ink2);border-radius:4px}
+header nav a.on{color:var(--ink);background:#26282c}
+.grow{flex:1}
+.rec{display:flex;align-items:center;gap:10px;color:var(--ink2)}
+.rec i{width:8px;height:8px;border-radius:50%;background:var(--rec)}
+.rec span{color:var(--ink)}
+button{font:inherit;color:var(--ink);background:#26282c;border:1px solid #34363b;border-radius:4px;padding:5px 12px}
+button.pri{background:var(--ink);color:#111;border-color:var(--ink);font-weight:600}
+.wrap{display:grid;grid-template-columns:320px 1fr;min-height:0}
+aside{border-right:1px solid var(--line);overflow:hidden}
+aside h3{font-size:12px;color:var(--ink2);font-weight:600;padding:14px 16px 6px}
+.s{display:grid;grid-template-columns:88px 1fr;gap:10px;padding:8px 16px;align-items:center}
+.s img{width:88px;height:50px;object-fit:cover;border-radius:3px;display:block}
+.s.on{background:#24262a;box-shadow:inset 2px 0 0 var(--sel)}
+.s .t{font-weight:600}
+.s .m{color:var(--ink2)}
+.s .live{color:var(--rec);font-weight:600}
+main{display:grid;align-content:start;min-width:0;padding:16px 20px;gap:14px}
+.ttl{display:flex;align-items:baseline;gap:14px}
+.ttl h1{font-size:20px;font-weight:700}
+.ttl .m{color:var(--ink2)}
+.player{display:grid;grid-template-columns:1fr 260px;gap:16px}
+.vid{position:relative;aspect-ratio:16/9;background:#000;border-radius:4px;overflow:hidden}
+.vid img{width:100%;height:100%;object-fit:cover}
+.vid .tc{position:absolute;left:10px;bottom:10px;background:#000c;padding:3px 7px;border-radius:3px}
+.side h4{font-size:12px;color:var(--ink2);font-weight:600;margin:0 0 6px}
+.side .row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
+.side .row span:first-child{color:var(--ink2)}
+.side button{width:100%;margin-top:8px}
+.side .acts{margin-top:14px}
+.tl{position:relative;height:84px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+.tl .ruler{position:absolute;inset:0 0 auto 0;height:20px;display:flex;justify-content:space-between;padding:3px 8px;color:var(--ink2);border-bottom:1px solid var(--line)}
+.tl .lane{position:absolute;left:0;right:0;top:20px;bottom:0;display:flex}
+.tl .lane div{flex:1;background-size:cover;background-position:center;opacity:.55;border-right:1px solid #0006}
+.clip{position:absolute;top:20px;bottom:0;border:2px solid var(--sel);background:#ecebe81f}
+.clip span{position:absolute;top:-1px;left:-2px;transform:translateY(-100%);background:var(--sel);color:#111;font-size:11px;font-weight:600;padding:0 5px;white-space:nowrap}
+.mk{position:absolute;top:20px;bottom:0;width:2px;background:var(--mk)}
+.mk::after{content:"";position:absolute;top:0;left:-4px;border:5px solid transparent;border-top-color:var(--mk)}
+.ph{position:absolute;top:0;bottom:0;width:1px;background:#fff}
+.strip h4{font-size:12px;color:var(--ink2);font-weight:600;margin-bottom:8px}
+.strip .r{display:flex;gap:12px}
+.c{width:190px}
+.c img{width:190px;height:107px;object-fit:cover;border-radius:3px;display:block}
+.c b{display:block;margin-top:5px;font-weight:600}
+.c span{color:var(--ink2)}
+.tr{display:flex;gap:14px}.tr input{accent-color:#ecebe8}
+</style></head><body>
+<header>
+  <b>Clippy</b>
+  <nav><a class="on">Sessions</a><a>Clips</a><a>Réglages</a></nav>
+  <div class="grow"></div>
+  <div class="rec"><i></i><span>vodka</span><span class="mono">1:12:34</span>1,9 Go</div>
+  <button>Arrêter</button>
+</header>
+<div class="wrap">
+  <aside>
+    <h3>Ce soir</h3>
+    <div class="s on"><img src="../apercu/out/t10.jpg" alt=""><div><div class="t">vodka</div><div class="m"><span class="live">En cours</span> · depuis 21:04</div><div class="m">5 repères · 3 clips</div></div></div>
+    <div class="s"><img src="../apercu/out/t2.jpg" alt=""><div><div class="t">Valorant</div><div class="m">18:40 – 19:52 · 1 h 12</div><div class="m">2 repères · 1 clip</div></div></div>
+    <h3>Hier</h3>
+    <div class="s"><img src="../apercu/out/t40.jpg" alt=""><div><div class="t">vodka</div><div class="m">20:15 – 23:58 · 3 h 43</div><div class="m">9 repères · 2 clips</div></div></div>
+    <div class="s"><img src="../apercu/out/t50.jpg" alt=""><div><div class="t">vodka</div><div class="m">14:02 – 14:40 · 38 min</div><div class="m">aucun repère</div></div></div>
+    <h3>Samedi 13</h3>
+    <div class="s"><img src="../apercu/out/t30.jpg" alt=""><div><div class="t">Rocket League</div><div class="m">22:30 – 00:10 · 1 h 40</div><div class="m">4 repères</div></div></div>
+    <div class="s"><img src="../apercu/out/t20.jpg" alt=""><div><div class="t">vodka</div><div class="m">16:00 – 18:12 · 2 h 12</div><div class="m">1 repère · 1 clip</div></div></div>
+  </aside>
+  <main>
+    <div class="ttl"><h1>vodka, ce soir</h1><span class="m">21:04 → maintenant · 14,2 Go</span></div>
+    <div class="player">
+      <div class="vid"><img src="../apercu/out/t10.jpg" alt=""><span class="tc mono">0:38:12 / 1:12:34</span></div>
+      <div class="side">
+        <h4>Sélection</h4>
+        <div class="row"><span>Début</span><span class="mono">0:37:58</span></div>
+        <div class="row"><span>Fin</span><span class="mono">0:38:32</span></div>
+        <div class="row"><span>Durée</span><span class="mono">0:34</span></div>
+        <h4 style="margin-top:16px">Pistes audio</h4>
+        <div class="tr"><label><input type="checkbox" checked> Jeu</label><label><input type="checkbox" checked> Discord</label><label><input type="checkbox"> Micro</label></div>
+        <div class="acts">
+          <button class="pri">Créer le clip</button>
+          <button>Copier pour Discord</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="tl">
+        <div class="ruler mono"><span>21:04</span><span>21:15</span><span>21:30</span><span>21:45</span><span>22:00</span><span>22:16</span></div>
+        <div class="lane"><div style="background-image:url(../apercu/out/t50.jpg)"></div><div style="background-image:url(../apercu/out/t20.jpg)"></div><div style="background-image:url(../apercu/out/t30.jpg)"></div><div style="background-image:url(../apercu/out/t10.jpg)"></div><div style="background-image:url(../apercu/out/t40.jpg)"></div><div style="background-image:url(../apercu/out/t20.jpg)"></div><div style="background-image:url(../apercu/out/t30.jpg)"></div><div style="background-image:url(../apercu/out/t10.jpg)"></div></div>
+        <div class="mk" style="left:12%"></div><div class="mk" style="left:31%"></div><div class="mk" style="left:52.6%"></div><div class="mk" style="left:71%"></div><div class="mk" style="left:88%"></div>
+        <div class="clip" style="left:29%;width:4%"><span>Course poursuite</span></div>
+        <div class="clip" style="left:52%;width:2.4%"><span>Le saut du toit</span></div>
+        <div class="ph" style="left:52.8%"></div>
+      </div>
+    </div>
+    <div class="strip">
+      <h4>Clips de cette session</h4>
+      <div class="r">
+        <div class="c"><img src="../apercu/out/t10.jpg" alt=""><b>Le saut du toit</b><span>0:34 · 22:00</span></div>
+        <div class="c"><img src="../apercu/out/t20.jpg" alt=""><b>Course poursuite</b><span>0:41 · 21:35</span></div>
+        <div class="c"><img src="../apercu/out/t30.jpg" alt=""><b>Clip 19-12</b><span>0:30 · 21:12</span></div>
+      </div>
+    </div>
+  </main>
+</div>
+</body></html>

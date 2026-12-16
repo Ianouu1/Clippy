@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · maquette 3 · Gestionnaire</title>
+<style>
+:root{--bg:#f2f2f0;--ink:#1b1b1b;--ink2:#5b5b58;--line:#dcdcd8;--acc:#0f6e5f;--accbg:#e3f0ed}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI",sans-serif;height:100vh;display:grid;grid-template-columns:200px 1fr 380px;font-variant-numeric:tabular-nums}
+nav{padding:16px 10px;display:flex;flex-direction:column;gap:2px}
+nav .logo{font-weight:700;font-size:15px;padding:4px 10px 16px}
+nav a{padding:7px 10px;border-radius:4px;display:flex;justify-content:space-between}
+nav a.on{background:#fff;font-weight:600}
+nav a span{color:var(--ink2);font-weight:400}
+nav .g{margin-top:14px;padding:0 10px 4px;color:var(--ink2);font-size:12px}
+.disk{margin-top:auto;padding:10px}
+.disk .bar{height:6px;background:#dcdcd8;border-radius:3px;overflow:hidden;display:flex;margin:6px 0}
+.disk .bar i{display:block;background:var(--ink)}
+.disk .bar i+i{background:#9a9a96}
+.disk div{color:var(--ink2)}
+.list{background:#fff;border-left:1px solid var(--line);border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+.bar1{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);height:52px}
+.bar1.sel{background:var(--accbg)}
+.bar1 b{font-weight:600}
+.grow{flex:1}
+button{font:inherit;color:var(--ink);background:#fff;border:1px solid #c9c9c5;border-radius:4px;padding:5px 12px}
+button.del{color:#b42318;border-color:#e3b3ad}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+table{border-collapse:collapse;width:100%}
+th{font-weight:600;color:var(--ink2);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px}
+th.r,td.r{text-align:right}
+td{padding:6px 10px;border-bottom:1px solid #eeeeeb;white-space:nowrap}
+td img{width:64px;height:36px;object-fit:cover;display:block;border-radius:2px}
+tr.on td{background:var(--accbg)}
+tr.cur td{background:var(--accbg);box-shadow:inset 0 1px 0 var(--acc),inset 0 -1px 0 var(--acc)}
+td input{accent-color:var(--acc)}
+td.n{font-weight:600}
+td.m{color:var(--ink2)}
+.pv{padding:16px;display:flex;flex-direction:column;gap:12px}
+.pv img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:3px;display:block}
+.pv h2{font-size:17px}
+.trim{position:relative;height:30px;background:#e4e4e0;border-radius:3px}
+.trim .r{position:absolute;top:0;bottom:0;left:18%;right:22%;border:2px solid var(--acc);background:#0f6e5f22;border-radius:3px}
+.trim .p{position:absolute;top:-3px;bottom:-3px;left:40%;width:2px;background:var(--ink)}
+.trim .k{position:absolute;top:0;bottom:0;width:2px;background:#d97706}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px}
+dt{color:var(--ink2)}
+.row{display:flex;gap:8px}
+.row button{flex:1}
+.tr{display:flex;gap:14px}.tr input{accent-color:var(--acc)}
+</style></head><body>
+<nav>
+  <div class="logo">Clippy</div>
+  <a class="on">Clips <span>7</span></a>
+  <a>Sessions <span>12</span></a>
+  <a>Réglages</a>
+  <div class="g">Jeux</div>
+  <a>vodka <span>5</span></a>
+  <a>Valorant <span>2</span></a>
+  <div class="disk">
+    <b>41,3 Go sur 150</b>
+    <div class="bar"><i style="width:1%"></i><i style="width:26%"></i></div>
+    <div>Clips 296 Mo · Sessions 41 Go</div>
+  </div>
+</nav>
+<section class="list">
+  <div class="bar1 sel"><b>2 clips sélectionnés · 141 Mo</b><div class="grow"></div><button>Fusionner</button><button>Exporter en H.264</button><button class="del">Supprimer</button></div>
+  <table>
+    <tr><th style="width:30px"></th><th style="width:84px"></th><th>Nom</th><th>Jeu</th><th>Date</th><th class="r">Durée</th><th class="r">Taille</th><th class="r">Repères</th></tr>
+    <tr class="cur"><td><input type="checkbox" checked></td><td><img src="../apercu/out/t10.jpg" alt=""></td><td class="n">Le saut du toit</td><td>vodka</td><td class="m">auj. 22:00</td><td class="r">0:34</td><td class="r">48 Mo</td><td class="r">2</td></tr>
+    <tr><td><input type="checkbox"></td><td><img src="../apercu/out/t20.jpg" alt=""></td><td class="n">Course poursuite</td><td>vodka</td><td class="m">auj. 21:35</td><td class="r">0:41</td><td class="r">61 Mo</td><td class="r"></td></tr>
+    <tr><td><input type="checkbox"></td><td><img src="../apercu/out/t30.jpg" alt=""></td><td class="n">Clip 19-12</td><td>vodka</td><td class="m">auj. 21:12</td><td class="r">0:30</td><td class="r">39 Mo</td><td class="r"></td></tr>
+    <tr class="on"><td><input type="checkbox" checked></td><td><img src="../apercu/out/t40.jpg" alt=""></td><td class="n">Braquage raté</td><td>vodka</td><td class="m">hier 23:10</td><td class="r">0:58</td><td class="r">93 Mo</td><td class="r">1</td></tr>
+    <tr><td><input type="checkbox"></td><td><img src="../apercu/out/t50.jpg" alt=""></td><td class="n">Drift</td><td>vodka</td><td class="m">hier 21:48</td><td class="r">0:22</td><td class="r">30 Mo</td><td class="r"></td></tr>
+    <tr><td><input type="checkbox"></td><td><img src="../apercu/out/t2.jpg" alt=""></td><td class="n">Ace</td><td>Valorant</td><td class="m">sam. 19:30</td><td class="r">0:26</td><td class="r">33 Mo</td><td class="r"></td></tr>
+    <tr><td><input type="checkbox"></td><td><img src="../apercu/out/t30.jpg" alt=""></td><td class="n">Clutch 1v3</td><td>Valorant</td><td class="m">sam. 19:02</td><td class="r">0:18</td><td class="r">20 Mo</td><td class="r">1</td></tr>
+  </table>
+</section>
+<aside class="pv">
+  <img src="../apercu/out/t10.jpg" alt="">
+  <div class="trim"><div class="r"></div><div class="k" style="left:30%"></div><div class="k" style="left:62%"></div><div class="p"></div></div>
+  <h2>Le saut du toit</h2>
+  <dl>
+    <dt>Garder</dt><dd>0:06 → 0:26 (20 s)</dd>
+    <dt>Fichier</dt><dd>1920×1080 · 60 i/s · AV1</dd>
+    <dt>Pistes</dt><dd class="tr"><label><input type="checkbox" checked> Jeu</label><label><input type="checkbox" checked> Discord</label><label><input type="checkbox"> Micro</label></dd>
+  </dl>
+  <div class="row"><button class="pri">Exporter</button><button>Éditeur complet</button></div>
+  <div class="row"><button>Renommer</button><button>Ouvrir le dossier</button></div>
+</aside>
+</body></html>

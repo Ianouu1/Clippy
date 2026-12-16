@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · maquette 2 · Galerie</title>
+<style>
+:root{--ink:#121212;--ink2:#545454;--line:#e3e3e1;--hi:#ffd400}
+*{box-sizing:border-box;margin:0}
+body{background:#fff;color:var(--ink);font:14px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:28px;padding:18px 40px;border-bottom:1px solid var(--line)}
+.logo{font:24px "Franklin Gothic Medium",sans-serif}
+.tabs{display:flex;gap:22px;font-size:15px}
+.tabs a{color:var(--ink2);padding-bottom:4px}
+.tabs a.on{color:var(--ink);border-bottom:3px solid var(--ink)}
+.tabs small{color:var(--ink2);margin-left:4px}
+.grow{flex:1}
+.search{border:1px solid #cfcfcc;border-radius:3px;padding:7px 12px;width:240px;color:#6b6b6b}
+.recb{display:flex;align-items:center;gap:10px;background:var(--ink);color:#fff;border-radius:3px;padding:8px 14px;font-weight:600}
+.recb i{width:8px;height:8px;border-radius:50%;background:#ff4d3d}
+.recb span{font-weight:400;opacity:.8}
+.filters{display:flex;gap:8px;padding:16px 40px 0 220px}
+.filters a{border:1px solid #cfcfcc;border-radius:3px;padding:4px 11px;font-size:13px}
+.filters a.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.day{display:grid;grid-template-columns:180px 1fr;gap:0 40px;padding:26px 40px 8px}
+.day h2{font:30px/1.05 "Franklin Gothic Medium",sans-serif}
+.day h2 small{display:block;font:13px "Segoe UI",sans-serif;color:var(--ink2);margin-top:6px}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:22px 18px}
+.c .im{position:relative}
+.c img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:2px}
+.c .d{position:absolute;right:6px;bottom:6px;background:#000;color:#fff;font-size:12px;padding:1px 6px;border-radius:2px}
+.c .mk{position:absolute;left:6px;bottom:6px;background:var(--hi);color:#000;font-size:12px;padding:1px 6px;border-radius:2px;font-weight:600}
+.c b{display:block;margin-top:7px;font-weight:600}
+.c span{color:var(--ink2);font-size:13px}
+.c.new .im{outline:3px solid var(--hi);outline-offset:3px}
+.c .acts{position:absolute;top:6px;right:6px;display:flex;gap:4px}
+.c .acts u{text-decoration:none;background:#fff;color:#000;font-size:12px;padding:2px 8px;border-radius:2px;font-weight:600}
+</style></head><body>
+<div class="top">
+  <div class="logo">Clippy</div>
+  <nav class="tabs"><a class="on">Clips<small>7</small></a><a>Sessions<small>12</small></a><a>Réglages</a></nav>
+  <div class="grow"></div>
+  <div class="search">Rechercher</div>
+  <div class="recb"><i></i>vodka <span>1:12:34</span></div>
+</div>
+<div class="filters"><a class="on">Tous les jeux</a><a>vodka</a><a>Valorant</a><a>Rocket League</a></div>
+<section class="day">
+  <h2>Ce soir<small>3 clips · 147 Mo</small></h2>
+  <div class="g">
+    <div class="c new"><div class="im"><img src="../apercu/out/t10.jpg" alt=""><span class="mk">2 repères</span><span class="d">0:34</span><span class="acts"><u>Éditer</u><u>Copier</u></span></div><b>Le saut du toit</b><span>vodka · 22:00</span></div>
+    <div class="c"><div class="im"><img src="../apercu/out/t20.jpg" alt=""><span class="d">0:41</span></div><b>Course poursuite</b><span>vodka · 21:35</span></div>
+    <div class="c"><div class="im"><img src="../apercu/out/t30.jpg" alt=""><span class="d">0:30</span></div><b>Clip 19-12</b><span>vodka · 21:12</span></div>
+  </div>
+</section>
+<section class="day">
+  <h2>Hier<small>2 clips · 110 Mo</small></h2>
+  <div class="g">
+    <div class="c"><div class="im"><img src="../apercu/out/t40.jpg" alt=""><span class="d">0:58</span></div><b>Braquage raté</b><span>vodka · 23:10</span></div>
+    <div class="c"><div class="im"><img src="../apercu/out/t50.jpg" alt=""><span class="d">0:22</span></div><b>Drift</b><span>vodka · 21:48</span></div>
+  </div>
+</section>
+<section class="day">
+  <h2>Samedi 13<small>2 clips · 53 Mo</small></h2>
+  <div class="g">
+    <div class="c"><div class="im"><img src="../apercu/out/t2.jpg" alt=""><span class="d">0:26</span></div><b>Ace</b><span>Valorant · 19:30</span></div>
+    <div class="c"><div class="im"><img src="../apercu/out/t30.jpg" alt=""><span class="mk">1 repère</span><span class="d">0:18</span></div><b>Clutch 1v3</b><span>Valorant · 19:02</span></div>
+  </div>
+</section>
+</body></html>

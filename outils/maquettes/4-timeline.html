@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy · maquette 4 · Timeline</title>
+<style>
+:root{--bg:#0e1113;--p:#171b1e;--line:#283035;--ink:#e6eaec;--ink2:#9aa5ab;--mk:#f5c518;--rec:#ff4d3d;--sel:#7fd1c7}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 "Segoe UI",sans-serif;height:100vh;display:grid;grid-template-rows:40px 1fr 230px;font-variant-numeric:tabular-nums}
+.tc{font-family:Bahnschrift,sans-serif;font-stretch:semi-condensed;letter-spacing:.02em}
+header{display:flex;align-items:center;gap:18px;padding:0 14px;border-bottom:1px solid var(--line)}
+header b{font-size:14px}
+header .crumb{color:var(--ink2)}
+header .crumb span{color:var(--ink)}
+.grow{flex:1}
+.rec{display:flex;gap:8px;align-items:center;color:var(--ink2)}
+.rec i{width:8px;height:8px;border-radius:50%;background:var(--rec)}
+button{font:inherit;color:var(--ink);background:#20262a;border:1px solid #333c42;border-radius:3px;padding:5px 12px}
+button.pri{background:var(--sel);border-color:var(--sel);color:#0b1b19;font-weight:700}
+.mid{display:grid;grid-template-columns:1fr 280px;min-height:0}
+.stage{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;gap:10px;min-height:0}
+.stage img{max-height:100%;max-width:100%;aspect-ratio:16/9;object-fit:cover;min-height:0;flex:1;border-radius:2px}
+.ctl{display:flex;align-items:center;gap:6px;width:100%}
+.ctl .t{font-size:16px;margin-left:8px}
+.ctl .t small{color:var(--ink2);font-size:13px}
+.panel{border-left:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:10px}
+.panel h3{font-size:12px;color:var(--ink2);font-weight:600}
+.big{font-size:30px;line-height:1}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kv div{background:var(--p);border:1px solid var(--line);border-radius:3px;padding:6px 8px}
+.kv span{display:block;color:var(--ink2);font-size:12px}
+.kv b{font-size:16px;font-weight:400}
+.seg{display:flex;border:1px solid #333c42;border-radius:3px;overflow:hidden}
+.seg a{flex:1;text-align:center;padding:5px 0;color:var(--ink2)}
+.seg a.on{background:#2a3338;color:var(--ink)}
+input.name{font:inherit;color:var(--ink);background:var(--p);border:1px solid var(--line);border-radius:3px;padding:6px 8px}
+.panel .pri{margin-top:auto;padding:9px}
+.tl{border-top:1px solid var(--line);padding:8px 14px 12px;display:grid;grid-template-rows:22px 20px 1fr 26px;gap:4px}
+.tl .top{display:flex;gap:10px;align-items:center;color:var(--ink2)}
+.tl .top a{padding:1px 8px;border-radius:3px}
+.tl .top a.on{background:#2a3338;color:var(--ink)}
+.ruler{position:relative;color:var(--ink2);font-size:12px}
+.ruler span{position:absolute;top:0;transform:translateX(-50%)}
+.film{position:relative;display:flex;border-radius:3px;overflow:hidden}
+.film div{flex:1;background-size:cover;background-position:center;filter:saturate(.7) brightness(.8);border-right:1px solid #000}
+.clip{position:absolute;top:0;bottom:0;background:#ffffff14;border-top:3px solid #c9d2d6}
+.sel{position:absolute;top:0;bottom:0;border:2px solid var(--sel);background:#7fd1c724}
+.sel::before,.sel::after{content:"";position:absolute;top:30%;bottom:30%;width:5px;background:var(--sel);border-radius:2px}
+.sel::before{left:-4px}.sel::after{right:-4px}
+.mk{position:absolute;top:-6px;bottom:0;width:2px;background:var(--mk)}
+.ph{position:absolute;top:-10px;bottom:-4px;width:2px;background:#fff}
+.lbl{position:relative;font-size:12px;color:var(--ink2)}
+.lbl span{position:absolute;white-space:nowrap}
+.lbl span.c{color:var(--ink)}
+</style></head><body>
+<header>
+  <b>Clippy</b>
+  <div class="crumb">Sessions / <span>vodka, ce soir 21:04</span></div>
+  <div class="grow"></div>
+  <div class="rec"><i></i>enregistre <span class="tc" style="color:#e6eaec">1:12:34</span></div>
+  <button>Arrêter</button>
+</header>
+<div class="mid">
+  <div class="stage">
+    <img src="../apercu/out/t10.jpg" alt="">
+    <div class="ctl">
+      <button>−10</button><button>−5</button><button style="width:44px">▶</button><button>+5</button><button>+10</button>
+      <span class="t tc">0:38:12.4 <small>/ 1:12:34</small></span>
+      <div class="grow"></div>
+      <button>1×</button>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>Clip en cours</h3>
+    <div class="big tc">0:34.0</div>
+    <div class="kv"><div><span>Début</span><b class="tc">0:37:58.2</b></div><div><span>Fin</span><b class="tc">0:38:32.2</b></div></div>
+    <input class="name" value="Le saut du toit">
+    <h3>Format</h3>
+    <div class="seg"><a title="Sans réencodage, coupe sur l'image clé">Rapide</a><a class="on" title="H.264, lisible partout">Compatible</a><a title="AV1, plus petit">Léger</a></div>
+    <h3>Cadre</h3>
+    <div class="seg"><a class="on">16:9</a><a>9:16</a><a>1:1</a><a>Libre</a></div>
+    <h3>Pistes</h3>
+    <div class="seg"><a class="on">Jeu</a><a class="on">Discord</a><a>Micro</a></div>
+    <button class="pri">Créer le clip</button>
+  </div>
+</div>
+<div class="tl">
+  <div class="top"><a class="on">Soirée</a><a>15 min</a><a>1 min</a><div class="grow"></div><span>5 repères · F8</span><button>◀ Repère</button><button>Repère ▶</button></div>
+  <div class="ruler tc"><span style="left:0;transform:none">21:04</span><span style="left:20%">21:20</span><span style="left:40%">21:35</span><span style="left:60%">21:50</span><span style="left:80%">22:05</span><span style="right:0;transform:none">22:16</span></div>
+  <div class="film">
+    <div style="background-image:url(../apercu/out/t50.jpg)"></div><div style="background-image:url(../apercu/out/t20.jpg)"></div><div style="background-image:url(../apercu/out/t30.jpg)"></div><div style="background-image:url(../apercu/out/t40.jpg)"></div><div style="background-image:url(../apercu/out/t20.jpg)"></div><div style="background-image:url(../apercu/out/t10.jpg)"></div><div style="background-image:url(../apercu/out/t40.jpg)"></div><div style="background-image:url(../apercu/out/t50.jpg)"></div><div style="background-image:url(../apercu/out/t30.jpg)"></div><div style="background-image:url(../apercu/out/t10.jpg)"></div>
+    <div class="clip" style="left:10%;width:1.4%"></div>
+    <div class="clip" style="left:40%;width:1.9%"></div>
+    <div class="mk" style="left:12%"></div><div class="mk" style="left:31%"></div><div class="mk" style="left:52.9%"></div><div class="mk" style="left:71%"></div><div class="mk" style="left:88%"></div>
+    <div class="sel" style="left:52.2%;width:2%"></div>
+    <div class="ph" style="left:52.8%"></div>
+  </div>
+  <div class="lbl"><span style="left:10%">Clip 19-12</span><span style="left:40%">Course poursuite</span><span class="c" style="left:52.2%">Le saut du toit</span></div>
+</div>
+</body></html>
