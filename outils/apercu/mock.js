@@ -9,12 +9,18 @@ const clips = [
   mk('Sans vignette', 'Valorant', 200000, 18, 20e6, null),
   mk('Ace', 'Valorant', 210000, 26, 33e6, 't2.jpg'),
 ];
+const sessions = [
+  mk('vodka 2026-12-16 21-04', 'vodka', 30, 4354, 14.2e9, 't10.jpg', { markers: [700, 1850, 2290, 3100, 3800], recording: location.hash.slice(1) !== 'idle' }),
+  mk('Valorant 2026-12-16 18-40', 'Valorant', 9000, 4320, 5.1e9, 't2.jpg', { markers: [900, 2400] }),
+  mk('vodka 2026-12-15 20-15', 'vodka', 80000, 13380, 15.8e9, 't40.jpg', { favorite: true, markers: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => i * 1300) }),
+  mk('vodka 2026-12-15 14-02', 'vodka', 110000, 2280, 2.7e9, 't50.jpg'),
+];
 const MODE = location.hash.slice(1);
 window.__TAURI__ = {
   core: {
     convertFileSrc: p => p,
     invoke: async (cmd) => ({
-      list_media: { clips, sessions: [] },
+      list_media: { clips, sessions },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
       get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
@@ -24,3 +30,11 @@ window.__TAURI__ = {
 };
 if (MODE === 'sel') setTimeout(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); }, 300);
 if (MODE === 'settings') setTimeout(() => document.querySelector('[data-view=settings]').click(), 300);
+const go = v => document.querySelector(`[data-view=${v}]`).click();
+if (MODE === 'sessions') setTimeout(() => go('sessions'), 300);
+if (MODE === 'favoris') setTimeout(() => document.getElementById('fav-only').click(), 300);
+if (MODE === 'stockage') setTimeout(() => { go('settings'); setTimeout(() => document.querySelector('[name=sessionMaxDays]').closest('fieldset').scrollIntoView(), 300); }, 300);
+if (MODE === 'editor') setTimeout(() => {
+  document.querySelector('.card .thumb').click();
+  setTimeout(() => { const v = document.getElementById('video'); v.poster = 't10.jpg'; }, 200);
+}, 300);
