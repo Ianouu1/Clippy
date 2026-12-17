@@ -214,6 +214,8 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 #export { margin-top: 6px; }
 #modes2 { margin-top: -4px; }
 /* Pistes audio sous la frise : pastille de couleur (celle de la piste sur la frise), volume. */
+.exp-row { display: flex; gap: 6px; }
+.exp-row #export { flex: 1; }
 .trks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 0 2px; }
 .trk { display: flex; align-items: center; gap: 6px; }
 .trks .chip { display: flex; align-items: center; gap: 6px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

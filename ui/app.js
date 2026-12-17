@@ -860,6 +860,7 @@ function drawSegs() {
     box.append(d);
   }
   $('#merge-row').hidden = n < 2;
+  $('#trim').hidden = S.list !== 'clips' || n > 1 || !['copy', 'h264', 'av1'].includes(mode());
   $('#export').textContent = n < 2 ? (mode() === 'discord' ? 'Copier pour Discord' : 'Créer le clip') : $('#merge').checked ? `Créer 1 clip (${n} segments)` : `Créer ${n} clips`;
 }
 function addSeg() {
@@ -1114,10 +1115,9 @@ const onMode = () => {
 $('#modes').addEventListener('change', onMode);
 $('#modes2').addEventListener('change', onMode);
 
-$('#export').addEventListener('click', async e => {
-  const b = e.currentTarget, m = E.m, n = E.segs.length;
+function exportArgs(m) {
+  const n = E.segs.length;
   const ranges = n ? E.segs.map(s => [...s]) : [[E.inT, E.outT]];
-  if (!m || (!n && E.outT - E.inT < 0.1)) return;
   // null = piste « Tout » telle quelle ; sinon les pistes à mélanger [indice, volume].
   let tracks = null;
   const nt = m.tracks?.length || 0;
@@ -1130,12 +1130,16 @@ $('#export').addEventListener('click', async e => {
     crop = evenCrop();
     if (crop.w >= V.videoWidth - 1 && crop.h >= V.videoHeight - 1) crop = null;
   }
+  return { src: m.path, ranges, merge: n > 1 && $('#merge').checked, crop, mode: mode(), name: $('#clip-name').value.trim(), tracks };
+}
+$('#export').addEventListener('click', async e => {
+  const b = e.currentTarget, m = E.m, n = E.segs.length;
+  if (!m || (!n && E.outT - E.inT < 0.1)) return;
+  const args = exportArgs(m);
   b.disabled = true;
   b.classList.add('busy');
   b.textContent = 'Création…';
-  const out = await call('export_clip', {
-    src: m.path, ranges, merge: n > 1 && $('#merge').checked, crop, mode: mode(), name: $('#clip-name').value.trim(), tracks,
-  });
+  const out = await call('export_clip', args);
   b.disabled = false;
   b.classList.remove('busy');
   if (out && E.m === m) E.segs = [];
@@ -1146,6 +1150,25 @@ $('#export').addEventListener('click', async e => {
     toast(md === 'gif' ? 'GIF copié : Ctrl+V pour le coller' : md === 'discord' ? `Copié${k > 1 ? ' (le dernier)' : ''} : Ctrl+V dans Discord` : `${k} clip${s} créé${s}`);
     loadMedia();
   }
+});
+
+/* Découper sur place (le « Save » de Medal) : le clip coupé prend le nom, le favori et les repères de l'original. */
+$('#trim').addEventListener('click', async e => {
+  const b = e.currentTarget, m = E.m;
+  if (!m || E.segs.length > 1) return;
+  const args = exportArgs(m), [[s, end]] = args.ranges;
+  if (s <= 0.05 && end >= E.dur - 0.05 && !args.crop && !args.tracks) return toast('La sélection couvre déjà tout le clip.');
+  b.disabled = true;
+  b.classList.add('busy');
+  const out = await call('export_clip', { ...args, name: m.name });
+  b.disabled = false;
+  b.classList.remove('busy');
+  if (!out || E.m !== m) return;
+  show(S.list); // libère le fichier avant de le déplacer
+  const p = await call('replace_clip', { path: m.path, with: out[0], start: s, end });
+  await loadMedia();
+  const n = p && S.clips.find(x => x.path === p);
+  if (n) { openEditor(n); toast('Clip découpé'); }
 });
 
 /* ---------- settings ---------- */

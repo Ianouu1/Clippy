@@ -686,6 +686,25 @@ pub fn trash(cfg: &Config, path: &Path) -> Result<PathBuf, String> {
 }
 
 /// Remet un élément de « Supprimés récemment » à sa place.
+/// Découpe sur place : `new` (le clip coupé) prend le nom, le favori et les repères (recalés) de `orig`,
+/// qui part dans « Supprimés récemment ». Rend le chemin final.
+pub fn replace_clip(cfg: &Config, orig: &Path, new: &Path, start: f64, end: f64) -> Result<PathBuf, String> {
+    let old = read_meta(orig);
+    trash(cfg, orig)?;
+    let to = orig.with_extension(new.extension().unwrap_or_default());
+    let to = if to.exists() || std::fs::rename(new, &to).is_err() {
+        new.to_path_buf()
+    } else {
+        side_exts().for_each(|e| drop(std::fs::rename(side(new, &e), side(&to, &e))));
+        to
+    };
+    let mut m = read_meta(&to);
+    m.favorite = old.favorite;
+    m.markers = old.markers.iter().filter(|&&t| t >= start && t <= end).map(|t| t - start).collect();
+    write_meta(&to, &m);
+    Ok(to)
+}
+
 pub fn restore(cfg: &Config, path: &Path) -> Result<PathBuf, String> {
     let dir = if path.parent() == Some(cfg.trash_dir().join("Sessions").as_path()) { cfg.sessions_dir() } else { cfg.clips_dir() };
     let to = move_to(path, &dir)?;
@@ -779,6 +798,24 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replace_clip_keeps_name_and_shifts_markers() {
+        let root = std::env::temp_dir().join(format!("clippy-trim-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ..Default::default() };
+        let (orig, new) = (cfg.clips_dir().join("Ace.webm"), cfg.clips_dir().join("Ace (2).mp4"));
+        std::fs::write(&orig, b"old").unwrap();
+        std::fs::write(&new, b"new").unwrap();
+        write_meta(&orig, &Meta { markers: vec![5.0, 12.0, 40.0], favorite: true, ..Default::default() });
+        let out = replace_clip(&cfg, &orig, &new, 10.0, 30.0).unwrap();
+        assert_eq!(out, cfg.clips_dir().join("Ace.mp4"));
+        assert_eq!(std::fs::read(&out).unwrap(), b"new");
+        let m = read_meta(&out);
+        assert!(m.favorite);
+        assert_eq!(m.markers, vec![2.0]);
+        assert!(!orig.exists() && cfg.trash_dir().join("Clips").join("Ace.webm").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     #[ignore] // CLIPPY_TRACK_FILE=<session.webm> cargo test track_waves_real -- --ignored --nocapture
     fn track_waves_real() {
