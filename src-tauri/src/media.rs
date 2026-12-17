@@ -119,7 +119,8 @@ const DISCORD_BYTES: f64 = 9.5e6;
 
 /// Crée un clip à partir de morceaux `(fichier, début, fin)` mis bout à bout (concat de ffmpeg).
 /// `mode` : copy (instantané, toutes les pistes), h264 (compatible), av1 (léger),
-/// discord (H.264 sous 10 Mo, copié dans le presse-papiers), gif (dans Captures, copié aussi).
+/// discord (H.264 sous 10 Mo, dans un dossier temporaire hors de la liste, copié dans le presse-papiers),
+/// gif (dans Captures, copié aussi).
 /// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume)` ; None = piste 0 (tout).
 pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64)]>, game: &str) -> Result<PathBuf, String> {
     let duration: f64 = parts.iter().map(|p| p.2 - p.1).sum();
@@ -133,12 +134,19 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
         "gif" => "gif",
         _ => "webm",
     };
-    let dir = if mode == "gif" { captures_dir(cfg)? } else { cfg.clips_dir() };
+    let dir = match mode {
+        "gif" => captures_dir(cfg)?,
+        "discord" => share_dir()?,
+        _ => cfg.clips_dir(),
+    };
     let mut name = clean_name(name);
     if name.is_empty() {
         name = format!("Clip {}", crate::win::local_stamp());
     }
     let mut out = dir.join(format!("{name}.{ext}"));
+    if mode == "discord" {
+        let _ = std::fs::remove_file(&out); // copie jetable : on remplace la précédente
+    }
     for i in 2.. {
         if !out.exists() {
             break;
@@ -162,7 +170,7 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     }
     let _ = std::fs::remove_file(&list);
     res?;
-    if mode != "gif" {
+    if !matches!(mode, "gif" | "discord") {
         let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
         write_meta(&out, &Meta { duration, game: game.to_string(), tracks, ..Default::default() });
         make_thumb(cfg, &out, duration);
@@ -254,6 +262,34 @@ fn copy_file_to_clipboard(path: &Path) {
         .stderr(Stdio::null())
         .creation_flags(NO_WINDOW)
         .status();
+}
+
+/// Copies « Discord » : dossier temporaire, vidé de ce qui a plus d'un jour.
+fn share_dir() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join("Clippy Discord");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    Ok(dir)
+}
+
+/// Clip entier prêt pour Discord dans le presse-papiers : le fichier lui-même s'il passe déjà
+/// (MP4 sous 10 Mo), sinon une copie réencodée hors de la liste des clips.
+pub fn share_discord(cfg: &Config, path: &Path) -> Result<(), String> {
+    let small = std::fs::metadata(path).map(|m| m.len() as f64 <= DISCORD_BYTES).unwrap_or(false);
+    if small && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {
+        copy_file_to_clipboard(path);
+        return Ok(());
+    }
+    let meta = read_meta(path);
+    if meta.duration <= 0.0 {
+        return Err("Durée inconnue".into());
+    }
+    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    export(cfg, &[(path.to_path_buf(), 0.0, meta.duration)], None, "discord", &name, None, &meta.game).map(drop)
 }
 
 fn captures_dir(cfg: &Config) -> Result<PathBuf, String> {

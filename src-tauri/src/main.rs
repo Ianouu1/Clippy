@@ -69,6 +69,12 @@ fn record_source(app: AppHandle, sh: Sh, kind: String, id: i64) -> Result<Status
 }
 
 #[tauri::command]
+async fn share_discord(sh: Sh<'_>, path: PathBuf) -> Result<(), String> {
+    let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
+    tauri::async_runtime::spawn_blocking(move || media::share_discord(&cfg, &path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn dismiss_pause(sh: Sh) -> Status {
     recorder::dismiss_pause(&sh)
 }
@@ -356,7 +362,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

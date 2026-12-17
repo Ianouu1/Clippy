@@ -49,7 +49,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   segments multiples exportés à part ou fusionnés, choix et volume des pistes, recadrage
   16:9 / 9:16 / 1:1 / 4:5, capture PNG sans perte (S), raccourcis J/K/L, I/O, N/P/M, F2, F.
 - **Export** : Rapide (sans réencodage), Compatible (H.264), Léger (AV1), **Discord** (H.264 sous 10 Mo,
-  copié dans le presse-papiers : Ctrl+V dans Discord) et **GIF** (copié aussi).
+  copié dans le presse-papiers : Ctrl+V dans Discord, sans ajouter de clip à la liste ; aussi en un clic sur
+  n'importe quel clip, qui est envoyé tel quel s'il passe déjà) et **GIF** (copié aussi).
 - **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (les plus vieilles d'abord) ; clips envoyés
   à la corbeille après N jours (désactivé par défaut). Les favoris ne sont jamais touchés.
 - Réglages enregistrés à chaque changement. Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la

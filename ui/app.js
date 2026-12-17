@@ -85,7 +85,7 @@ ${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
 <div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
-<div class="acts"><button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
+<div class="acts"><button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button>${S.view === 'clips' ? '<button data-act="discord" title="Copier pour Discord (Ctrl+V dans Discord)">&#xE72D;</button>' : ''}<button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
 </article>`;
 
 
@@ -268,6 +268,10 @@ grid.addEventListener('click', async e => {
   if (act === 'pick' || e.ctrlKey || e.shiftKey || ((S.selMode || S.sel.size) && !act)) pick(+el.dataset.i, e.shiftKey);
   else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
+  else if (act === 'discord') {
+    toast('Préparation pour Discord…');
+    if (await call('share_discord', { path: m.path }) !== undefined) toast('Copié : Ctrl+V dans Discord');
+  }
   else if (act === 'rename') rename(el, m);
   else if (act === 'delete') {
     if (!await confirmDelete([m])) return;
@@ -738,7 +742,7 @@ function drawSegs() {
     box.append(d);
   }
   $('#merge-row').hidden = n < 2;
-  $('#export').textContent = n < 2 ? 'Créer le clip' : $('#merge').checked ? `Créer 1 clip (${n} segments)` : `Créer ${n} clips`;
+  $('#export').textContent = n < 2 ? (mode() === 'discord' ? 'Copier pour Discord' : 'Créer le clip') : $('#merge').checked ? `Créer 1 clip (${n} segments)` : `Créer ${n} clips`;
 }
 function addSeg() {
   if (E.outT - E.inT < 0.1) return;
@@ -946,6 +950,7 @@ const onMode = () => {
   $('#ratios').classList.toggle('off', copy);
   $('#tracks').classList.toggle('off', copy || mode() === 'gif');
   if (copy) setCrop(false);
+  drawSegs();
 };
 $('#modes').addEventListener('change', onMode);
 $('#modes2').addEventListener('change', onMode);
@@ -979,7 +984,7 @@ $('#export').addEventListener('click', async e => {
   if (out) {
     const k = out.length, s = k > 1 ? 's' : '', md = mode();
     // Un seul fichier tient dans le presse-papiers : le dernier créé.
-    toast(md === 'gif' ? 'GIF copié : Ctrl+V pour le coller' : md === 'discord' ? `Clip copié${k > 1 ? ' (le dernier)' : ''} : Ctrl+V dans Discord` : `${k} clip${s} créé${s}`);
+    toast(md === 'gif' ? 'GIF copié : Ctrl+V pour le coller' : md === 'discord' ? `Copié${k > 1 ? ' (le dernier)' : ''} : Ctrl+V dans Discord` : `${k} clip${s} créé${s}`);
     loadMedia();
   }
 });
