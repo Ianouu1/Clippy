@@ -609,6 +609,12 @@ const wakeHud = () => {
 stage.addEventListener('pointermove', wakeHud);
 V.addEventListener('pause', wakeHud);
 const hudBar = $('#hud-bar');
+$('#hud-marks').addEventListener('pointerdown', e => {
+  const d = e.target.closest('.hud-mk');
+  if (!d) return;
+  e.stopPropagation(); // sinon la barre déplace aussi la tête à l'endroit du clic
+  jumpMarker(+d.dataset.t);
+});
 const hudSeek = e => { const r = hudBar.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur); };
 hudBar.addEventListener('pointerdown', e => { hudBar.setPointerCapture(e.pointerId); hudSeek(e); });
 hudBar.addEventListener('pointermove', e => { if (hudBar.hasPointerCapture(e.pointerId)) hudSeek(e); });
@@ -675,8 +681,9 @@ $('#quick').addEventListener('click', e => {
 });
 
 function drawMarks() {
-  const box = $('#tl-marks'), ms = marks(), n = markers().length, na = E.auto.length;
+  const box = $('#tl-marks'), hb = $('#hud-marks'), ms = marks(), n = markers().length, na = E.auto.length;
   box.replaceChildren();
+  hb.replaceChildren();
   $('#mk-n').textContent = ms.length ? plural(ms.length, 'repère') : 'aucun repère';
   $('#mk-n').title = na ? `${n} posé${n > 1 ? 's' : ''}, ${na} automatique${na > 1 ? 's' : ''} (pics de son, en bleu)` : '';
   $('#mk-list').innerHTML = ms.map(({ t, a }, i) => `<div class="row${a ? ' auto' : ''}" data-i="${i}"${a ? ' title="Repère automatique : pic de son"' : ''}><span>${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
@@ -689,6 +696,9 @@ function drawMarks() {
     b.title = `${a ? 'Pic de son' : 'Repère'} à ${fmtDur(t)}`;
     b.style.left = pct(t); // CSSOM, allowed by the strict CSP (inline style attributes are not)
     box.append(b);
+    const d = b.cloneNode();
+    d.className = a ? 'hud-mk auto' : 'hud-mk';
+    hb.append(d);
   }
 }
 
