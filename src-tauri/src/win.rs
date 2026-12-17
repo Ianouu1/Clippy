@@ -1,7 +1,8 @@
 //! Tout ce qui parle à Win32 : détection du jeu au premier plan, écrans DXGI, raccourcis globaux, divers.
 use crate::config::{matches, Config};
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, LPARAM, RECT, WPARAM};
+use windows::core::BOOL;
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Threading::{
@@ -29,8 +30,12 @@ pub struct Foreground {
 
 /// Fenêtre au premier plan + infos utiles. Coût : quelques appels système, ~µs.
 pub fn foreground() -> Option<Foreground> {
+    describe(unsafe { GetForegroundWindow() })
+}
+
+/// Infos d'une fenêtre (None : invalide, à Clippy, ou bureau / barre des tâches).
+pub fn describe(hwnd: HWND) -> Option<Foreground> {
     unsafe {
-        let hwnd = GetForegroundWindow();
         if hwnd.is_invalid() {
             return None;
         }
@@ -139,6 +144,73 @@ pub fn output_index(monitor: RECT) -> u32 {
     }
 }
 
+#[derive(serde::Serialize)]
+pub struct Screen {
+    pub idx: u32,
+    pub w: i32,
+    pub h: i32,
+    pub primary: bool,
+    #[serde(skip)]
+    pub rect: RECT,
+}
+
+/// Écrans de l'adaptateur 0, dans l'ordre de `output_idx` de ddagrab.
+// shortcut: un écran branché sur une autre carte (certains portables) n'apparaît pas, à faire si quelqu'un en a besoin.
+pub fn screens() -> Vec<Screen> {
+    let mut v = vec![];
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return v };
+        let Ok(adapter) = factory.EnumAdapters1(0) else { return v };
+        let mut i = 0;
+        while let Ok(out) = adapter.EnumOutputs(i) {
+            if let Ok(d) = out.GetDesc() {
+                let r = d.DesktopCoordinates;
+                v.push(Screen { idx: i, w: r.right - r.left, h: r.bottom - r.top, primary: r.left == 0 && r.top == 0, rect: r });
+            }
+            i += 1;
+        }
+    }
+    v
+}
+
+#[derive(serde::Serialize)]
+pub struct Window {
+    pub hwnd: isize,
+    pub title: String,
+    pub exe: String,
+}
+
+/// Fenêtres qu'on verrait dans Alt+Tab (visibles, non réduites, ni outils ni cachées par Windows), sauf Clippy.
+pub fn windows() -> Vec<Window> {
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongW, GetWindowTextW, IsIconic, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+    };
+    unsafe extern "system" fn push(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = vec![];
+    unsafe {
+        let _ = EnumWindows(Some(push), LPARAM(&mut all as *mut _ as isize));
+    }
+    all.into_iter()
+        .filter_map(|h| unsafe {
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
+            let tool = GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindow(h, GW_OWNER).is_ok() || tool || cloaked != 0 {
+                return None;
+            }
+            let mut buf = [0u16; 256];
+            let n = GetWindowTextW(h, &mut buf) as usize;
+            let title = String::from_utf16_lossy(&buf[..n]);
+            let f = describe(h)?;
+            (!title.trim().is_empty()).then(|| Window { hwnd: f.hwnd, title, exe: f.exe })
+        })
+        .collect()
+}
+
 pub fn beep(ok: bool) {
     unsafe {
         let _ = MessageBeep(if ok { MB_OK } else { MB_ICONHAND });
@@ -220,5 +292,14 @@ mod tests {
         assert!(parse_hotkey("Alt+").is_none());
         assert!(parse_hotkey("F25").is_none());
         assert_eq!(parse_hotkey("Alt+Num2").unwrap(), (MOD_NOREPEAT | MOD_ALT, 0x62));
+    }
+
+    #[test]
+    fn sources() {
+        assert!(!screens().is_empty());
+        for w in windows() {
+            assert!(w.hwnd != 0 && !w.title.trim().is_empty());
+            println!("{} | {} | {}", w.hwnd, w.exe, w.title);
+        }
     }
 }

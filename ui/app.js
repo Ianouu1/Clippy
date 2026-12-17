@@ -329,6 +329,25 @@ $('#rec-btn').addEventListener('click', async e => {
   if (st) applyStatus(st);
 });
 
+/* Choix de la source : un écran parmi tous, ou n'importe quelle fenêtre ouverte. */
+$('#src-btn').addEventListener('click', async () => {
+  const r = await call('list_sources');
+  if (!r) return;
+  const [screens, wins] = r;
+  const d = $('#src-dlg');
+  const item = (kind, id, name, info) => `<button class="btn" value="" data-kind="${kind}" data-id="${id}"><b>${esc(name)}</b><span>${esc(info)}</span></button>`;
+  $('#src-screens').innerHTML = screens.map(s => item('screen', s.idx, `Écran ${s.idx + 1}${s.primary ? ' (principal)' : ''}`, `${s.w} × ${s.h}`)).join('');
+  $('#src-windows').innerHTML = wins.map(w => item('window', w.hwnd, w.title, w.exe)).join('') || '<p class="m">Aucune fenêtre ouverte.</p>';
+  d.showModal();
+});
+$('#src-dlg').addEventListener('click', async e => {
+  const b = e.target.closest('[data-kind]');
+  if (!b) return;
+  $('#src-dlg').close();
+  const st = await call('record_source', { kind: b.dataset.kind, id: Number(b.dataset.id) });
+  if (st) applyStatus(st);
+});
+
 const showHint = () => {
   const c = S.cfg || {};
   $('#rec').title = $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]

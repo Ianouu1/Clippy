@@ -49,6 +49,16 @@ fn status(sh: Sh) -> Status {
 }
 
 #[tauri::command]
+fn list_sources() -> (Vec<win::Screen>, Vec<win::Window>) {
+    (win::screens(), win::windows())
+}
+
+#[tauri::command]
+fn record_source(app: AppHandle, sh: Sh, kind: String, id: i64) -> Result<Status, String> {
+    recorder::record_source(&app, &sh, &kind, id)
+}
+
+#[tauri::command]
 fn toggle_recording(app: AppHandle, sh: Sh) -> Result<Status, String> {
     recorder::toggle(&app, &sh)
 }
@@ -236,7 +246,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform
+            list_media, status, toggle_recording, list_sources, record_source, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -261,6 +271,7 @@ fn main() {
                 })
                 .build(app)?;
             overlay::create(&h);
+            recorder::warm_up(shared.cfg());
             recorder::spawn(h.clone(), shared.clone());
             #[cfg(debug_assertions)]
             if std::env::args().any(|a| a == "--selftest") {

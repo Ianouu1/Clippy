@@ -239,6 +239,12 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 dialog::backdrop { background: #0009; }
 dialog p { margin: 0 0 18px; }
 #help-dlg h2 { margin-bottom: 14px; }
+#src-dlg { width: 520px; }
+#src-dlg h2 { margin-bottom: 6px; }
+.src-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 14px; max-height: 300px; overflow-y: auto; }
+.src-list .btn { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 8px 12px; min-height: 36px; }
+.src-list .btn b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-list .btn span { color: var(--muted); margin-left: auto; flex-shrink: 0; }
 .keys-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 18px; }
 .keys-list dt { font: 600 12px var(--mono); }
 .keys-list dd { margin: 0; color: var(--muted); }

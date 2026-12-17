@@ -77,6 +77,23 @@ fn ffmpeg(cfg: &Config) -> Command {
     c
 }
 
+/// Premier encodeur de la liste qui marche vraiment sur ce PC (essai sur une image), retenu pour la suite.
+fn pick_encoder(cfg: &Config, list: &[&str]) -> String {
+    static SEEN: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(vec![]);
+    let key = list.join(",");
+    if let Some((_, e)) = SEEN.lock().unwrap().iter().find(|s| s.0 == key) {
+        return e.clone();
+    }
+    let ok = |e: &&&str| {
+        let mut c = ffmpeg(cfg);
+        c.args(["-f", "lavfi", "-i", "color=s=256x256", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", e, "-f", "null", "-"]);
+        run(c).is_ok()
+    };
+    let e = list.iter().find(ok).unwrap_or(&list[list.len() - 1]).to_string();
+    SEEN.lock().unwrap().push((key, e.clone()));
+    e
+}
+
 fn run(mut c: Command) -> Result<(), String> {
     let out = c.stderr(Stdio::piped()).output().map_err(|e| format!("ffmpeg introuvable : {e}"))?;
     if out.status.success() {
@@ -190,15 +207,17 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
             }
         }
     }
-    let nvenc = cfg.encoder.contains("nvenc");
-    let h264 = cfg.encoder.replace("av1", "h264");
+    let h264 = pick_encoder(cfg, &[&cfg.encoder.replace("av1", "h264"), "h264_nvenc", "h264_amf", "h264_qsv", "libx264"]);
+    let nvenc = h264.contains("nvenc");
     match mode {
         "copy" => {}
         "gif" => drop(c.args(["-loop", "0"])),
         "h264" => {
             c.args(["-c:v", &h264]);
-            if nvenc {
-                c.args(["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "21", "-b:v", "0"]);
+            match h264.as_str() {
+                _ if nvenc => drop(c.args(["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "21", "-b:v", "0"])),
+                "libx264" => drop(c.args(["-preset", "medium", "-crf", "20"])),
+                _ => drop(c.args(["-b:v", "20M"])),
             }
             c.args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]);
         }
@@ -211,9 +230,12 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
             c.args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
         }
         _ => {
-            c.args(["-c:v", &cfg.encoder]);
-            if nvenc {
-                c.args(["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", &cfg.quality.to_string(), "-b:v", "0"]);
+            let av1 = pick_encoder(cfg, &[&cfg.encoder, "av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"]);
+            c.args(["-c:v", &av1]);
+            match av1.as_str() {
+                a if a.contains("nvenc") => drop(c.args(["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", &cfg.quality.to_string(), "-b:v", "0"])),
+                "libsvtav1" => drop(c.args(["-preset", "8", "-crf", &cfg.quality.to_string()])),
+                _ => drop(c.args(["-b:v", "8M"])),
             }
             c.args(["-c:a", "libopus", "-b:a", "160k"]);
         }
@@ -283,7 +305,7 @@ fn audio_track_count(cfg: &Config, path: &Path) -> usize {
 
 /// Reconstruit l'index d'une vidéo coupée net (crash, PC éteint) : copie sans réencodage, quelques secondes.
 pub fn repair(cfg: &Config, path: &Path) {
-    let tmp = path.with_extension("repair.webm");
+    let tmp = path.with_extension(format!("repair.{}", path.extension().and_then(|e| e.to_str()).unwrap_or("webm")));
     let mut c = ffmpeg(cfg);
     c.arg("-i").arg(path).args(["-map", "0", "-c", "copy"]).arg(&tmp);
     c.creation_flags(NO_WINDOW | 0x4000);

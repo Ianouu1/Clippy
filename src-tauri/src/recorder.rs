@@ -183,7 +183,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         if now_on.is_some() && now_on == rec.moved_to {
             let mut fg = rec.fg.clone();
             fg.monitor = now_on.unwrap();
-            match start(&cfg, &fg, rec.pid) {
+            match start(&cfg, &fg, rec.pid, false) {
                 Ok(new) => {
                     let old = std::mem::replace(rec, new);
                     drop(guard);
@@ -211,7 +211,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         // Deux coups d'œil d'affilée sur le même jeu : évite de démarrer sur un plein écran furtif.
         Some(f) if *candidate == Some(f.pid) => {
             *candidate = None;
-            match start(&cfg, &f, Some(f.pid)) {
+            match start(&cfg, &f, Some(f.pid), false) {
                 Ok(rec) => {
                     rec.overlay(app, &cfg, true);
                     *guard = Some(rec);
@@ -330,7 +330,7 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
                 Some((mut f, auto)) => {
                     f.monitor = win::window_monitor(f.hwnd).unwrap_or(f.monitor);
                     let pid = (auto || win::is_game(&f, &cfg)).then_some(f.pid);
-                    start(&cfg, &f, pid)
+                    start(&cfg, &f, pid, false)
                         .map(|rec| {
                             rec.overlay(app, &cfg, true);
                             *sh.rec.lock().unwrap() = Some(rec);
@@ -366,29 +366,154 @@ fn game_name(exe: &str) -> String {
     }
 }
 
-fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Result<Rec> {
+/// Enregistrement manuel d'une source choisie : `screen` (indice d'écran) ou `window` (HWND). Coupe l'enregistrement en cours.
+pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> Result<Status, String> {
+    let fg = match kind {
+        "screen" => win::screens().into_iter().find(|s| s.idx as i64 == id).map(|s| win::Foreground {
+            hwnd: 0,
+            pid: 0,
+            exe: format!("Écran {}", s.idx + 1),
+            monitor: s.rect,
+            fullscreen: false,
+        }),
+        _ => win::describe(windows::Win32::Foundation::HWND(id as isize as *mut _)),
+    }
+    .ok_or("Cet écran ou cette fenêtre n'existe plus.")?;
+    let cfg = sh.cfg();
+    if let Some(old) = sh.rec.lock().unwrap().take() {
+        let (app, sh) = (app.clone(), sh.clone());
+        std::thread::spawn(move || finish(&app, &sh, old));
+    }
+    let rec = start(&cfg, &fg, None, kind == "window").map_err(|e| format!("Démarrage impossible : {e}"))?;
+    rec.overlay(app, &cfg, true);
+    *sh.rec.lock().unwrap() = Some(rec);
+    if cfg.sounds {
+        win::beep(true);
+    }
+    let st = sh.status();
+    let _ = app.emit("status", st.clone());
+    let _ = app.emit("media-changed", ());
+    Ok(st)
+}
+
+/// Encodeurs vidéo essayés dans l'ordre ; le premier qui marche avec la source est gardé (une seule fois par source).
+fn encoder_candidates(cfg: &Config) -> Vec<Vec<String>> {
+    let q = cfg.quality.to_string();
+    let enc = |pre: &str| {
+        let mut a: Vec<&str> = if pre.is_empty() { vec![] } else { vec!["-filter:v", pre] };
+        a.extend(["-c:v", &cfg.encoder]);
+        if cfg.encoder.contains("nvenc") {
+            // Qualité constante, plafonnée pour les scènes très chargées. Mesuré sur GTA : CQ 34 ≈ 10 Mb/s, VMAF 88.
+            a.extend(["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", &q, "-b:v", "0", "-maxrate", "20M", "-bufsize", "40M"]);
+        } else {
+            // shortcut: réglages qualité seulement pour NVENC, à étendre si un jour GPU AMD/Intel.
+            a.extend(["-b:v", "0"]);
+        }
+        a.into_iter().map(String::from).collect::<Vec<_>>()
+    };
+    let own = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // H.264 n'a pas la même échelle : CQ 34 en AV1 ≈ CQ 24 en H.264 à l'œil.
+    let qh = cfg.quality.saturating_sub(10).max(1).to_string();
+    const QSV: &str = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12";
+    vec![
+        // Cas normal : la carte qui affiche l'écran encode elle-même, l'image reste sur le GPU.
+        enc(""),
+        // AMD RX 7000+ : AV1 sur la carte, sans copie.
+        // shortcut: débit fixe pour AMF (pas testé sur une carte AMD), à passer en qualité constante si quelqu'un en a une.
+        own(&["-c:v", "av1_amf", "-usage", "lowlatency", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", "10M", "-maxrate", "20M"]),
+        // Puce Intel (portables, la plupart des PC Intel) : VP9 sans copie, le jeu garde toute la carte graphique.
+        own(&["-filter:v", QSV, "-c:v", "vp9_qsv", "-low_power", "1", "-global_quality", &q]),
+        // Cartes sans AV1 (GTX 10/16, RTX 20/30, RX 5000/6000) : H.264 matériel, en .mkv (le .webm ne l'accepte pas).
+        own(&["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", &qh, "-b:v", "0", "-maxrate", "30M", "-bufsize", "60M"]),
+        own(&["-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", "15M", "-maxrate", "30M"]),
+        own(&["-filter:v", QSV, "-c:v", "h264_qsv", "-global_quality", &qh]),
+        // Écran sur une carte, encodeur sur l'autre : copie de l'image par la mémoire.
+        enc("hwdownload,format=bgra"),
+        own(&["-filter:v", "hwdownload,format=bgra", "-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", &qh, "-b:v", "0", "-maxrate", "30M"]),
+        // Dernier recours, sans encodeur matériel : processeur, le plus léger possible (≈ 1 à 2 cœurs en 1080p60).
+        own(&["-filter:v", "hwdownload,format=bgra,format=yuv420p", "-c:v", "libx264", "-preset", "superfast", "-crf", &qh]),
+    ]
+}
+
+/// Conteneur de la session selon l'encodeur retenu : (extension, format ffmpeg).
+fn container(video: &[String]) -> (&'static str, &'static str) {
+    if video.iter().any(|a| a.contains("264")) { ("mkv", "matroska") } else { ("webm", "webm") }
+}
+
+fn encoder_works(cfg: &Config, src: &str, args: &[String]) -> bool {
+    let child = Command::new(&cfg.ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", src])
+        .args(args)
+        .args(["-frames:v", "3", "-f", "null", "-"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .spawn();
+    let Ok(mut child) = child else { return false };
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(8) {
+        if let Ok(Some(st)) = child.try_wait() {
+            return st.success();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    false
+}
+
+/// Arguments vidéo (filtre + encodeur) qui marchent pour cette source. `key` regroupe les sources équivalentes.
+fn video_args(cfg: &Config, src: &str, key: &str) -> Vec<String> {
+    static CHOSEN: Mutex<Vec<(String, usize)>> = Mutex::new(vec![]);
+    let mut chosen = CHOSEN.lock().unwrap();
+    let key = format!("{key} {} {}", cfg.encoder, cfg.quality);
+    let all = encoder_candidates(cfg);
+    if let Some((_, i)) = chosen.iter().find(|c| c.0 == key) {
+        return all[*i].clone();
+    }
+    let i = (0..all.len()).find(|&i| encoder_works(cfg, src, &all[i])).unwrap_or(0);
+    chosen.push((key, i));
+    all[i].clone()
+}
+
+/// Essaie les encodeurs sur l'écran principal au lancement, pour que le premier enregistrement démarre sans attendre.
+pub fn warm_up(cfg: Config) {
+    std::thread::spawn(move || {
+        let src = format!("ddagrab=output_idx=0:framerate={}", cfg.fps);
+        video_args(&cfg, &src, &src);
+    });
+}
+
+fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> std::io::Result<Rec> {
     let game = game_name(&fg.exe);
     let dir = cfg.sessions_dir();
-    let file = format!("{game} {}.webm", win::local_stamp());
+    let idx = win::output_index(fg.monitor);
+    // Fenêtre : Windows Graphics Capture (suit la fenêtre même cachée par une autre), dimensions arrondies au pair.
+    let (src, key) = if window {
+        (format!("gfxcapture=hwnd={}:max_framerate={}:width=-2:height=-2", fg.hwnd as usize, cfg.fps), "window".to_string())
+    } else {
+        let s = format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps);
+        (s.clone(), s)
+    };
+    let video = video_args(cfg, &src, &key);
+    let (ext, fmt) = container(&video);
+    let file = format!("{game} {}.{ext}", win::local_stamp());
     let path = dir.join(&file);
     let ring = ring_dir(&path);
     let _ = std::fs::remove_dir_all(&ring);
     std::fs::create_dir_all(&ring)?;
-    let idx = win::output_index(fg.monitor);
 
     // Le tampon couvre au moins 2 min : clips "dernières secondes" et la plupart des clips début/fin.
     let cover = (cfg.clip_before + cfg.clip_after).max(120.0) + 4.0 * SEGMENT;
     let wrap = (cover / SEGMENT).ceil() as u32;
     let rn = ring_name(&path);
     let tee = format!(
-        "[f=webm]{file}|[f=segment:onfail=ignore:segment_time={SEGMENT}:segment_wrap={wrap}:segment_list=.clippy/{rn}/ring.csv:\
-         segment_list_type=csv:segment_list_size={wrap}:reset_timestamps=1:segment_format=webm].clippy/{rn}/r%03d.webm"
+        "[f={fmt}]{file}|[f=segment:onfail=ignore:segment_time={SEGMENT}:segment_wrap={wrap}:segment_list=.clippy/{rn}/ring.csv:\
+         segment_list_type=csv:segment_list_size={wrap}:reset_timestamps=1:segment_format={fmt}].clippy/{rn}/r%03d.{ext}"
     );
     let gop = (cfg.fps * 2).to_string();
     let mut cmd = Command::new(&cfg.ffmpeg);
     cmd.current_dir(&dir)
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-        .arg(format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps))
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", &src])
         .args(["-thread_queue_size", "1024", "-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CHANNELS.to_string(), "-i", "pipe:0"]);
     let split = (0..audio::SLOTS)
         .map(|t| format!("[s{t}]pan=stereo|c0=c{}|c1=c{}[a{t}]", t * 2, t * 2 + 1))
@@ -400,14 +525,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
         let label = audio::TRACKS.get(t).map_or_else(|| format!("Appli {}", t - audio::TRACKS.len() + 1), |l| l.to_string());
         cmd.args(["-map", &format!("[a{t}]"), &format!("-metadata:s:a:{t}"), &format!("title={label}")]);
     }
-    cmd.args(["-c:v", &cfg.encoder]);
-    if cfg.encoder.contains("nvenc") {
-        // Qualité constante, plafonnée pour les scènes très chargées. Mesuré sur GTA : CQ 34 ≈ 10 Mb/s, VMAF 88.
-        cmd.args(["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", &cfg.quality.to_string(), "-b:v", "0", "-maxrate", "20M", "-bufsize", "40M"]);
-    } else {
-        // shortcut: réglages qualité seulement pour NVENC, à étendre si un jour GPU AMD/Intel.
-        cmd.args(["-b:v", "0"]);
-    }
+    cmd.args(&video);
     cmd.args(["-g", &gop, "-c:a", "libopus", "-b:a", "96k", "-b:a:0", "160k", "-flags", "+global_header", "-shortest", "-f", "tee", &tee]);
     let log = std::fs::File::create(crate::config::data_dir().join("ffmpeg.log"))?;
     let mut child = cmd
@@ -420,7 +538,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>) -> std::io::Resul
     let t0 = Arc::new(OnceLock::new());
     let discord = win::root_process(&["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"]);
     // shortcut: Discord lancé après le début de la partie n'est pas capturé sur sa piste (il reste dans "Tout").
-    let game_pid = Some(fg.pid).filter(|&p| Some(p) != discord);
+    let game_pid = Some(fg.pid).filter(|&p| p != 0 && Some(p) != discord);
     let audio = Audio::start(child.stdin.take().unwrap(), game_pid, discord, &cfg.mic, t0.clone());
     let rec = Rec {
         child,
@@ -563,7 +681,7 @@ pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
             windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(windows::Win32::Foundation::HWND(hwnd as *mut _), Some(&mut pid));
         }
         let fg = win::Foreground { hwnd, pid, exe: "test.exe".into(), monitor, fullscreen: true };
-        let rec = start(&sh.cfg(), &fg, Some(pid)).unwrap();
+        let rec = start(&sh.cfg(), &fg, Some(pid), false).unwrap();
         rec.overlay(&app, &sh.cfg(), true);
         *sh.rec.lock().unwrap() = Some(rec);
         std::thread::sleep(Duration::from_secs(20));

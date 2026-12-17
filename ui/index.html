@@ -20,6 +20,7 @@
   <div class="rec" id="rec">
     <span class="dot"></span><span id="rec-game">En veille</span><span class="mono" id="rec-time"></span><span id="hint" hidden></span>
     <button class="btn" id="rec-btn">Enregistrer</button>
+    <button class="btn icon" id="src-btn" title="Enregistrer un écran ou une fenêtre au choix" aria-label="Choisir quoi enregistrer"><i>&#xE70D;</i></button>
   </div>
 </header>
 
@@ -200,6 +201,16 @@
       <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>
     <div class="row-end"><button class="btn">Fermer</button></div>
+  </form>
+</dialog>
+<dialog id="src-dlg">
+  <form method="dialog">
+    <h2>Que veux-tu enregistrer ?</h2>
+    <h4>Écrans</h4>
+    <div class="src-list" id="src-screens"></div>
+    <h4>Fenêtres</h4>
+    <div class="src-list" id="src-windows"></div>
+    <div class="row-end"><button class="btn">Annuler</button></div>
   </form>
 </dialog>
 <div id="toasts"></div>
