@@ -62,13 +62,18 @@ impl Rec {
             return;
         }
         if rec {
-            crate::overlay::show(app, self.fg.monitor, true, "Enregistrement", &self.game);
+            crate::overlay::show(app, self.fg.monitor, "rec", "Enregistrement", &self.game);
         } else {
-            let d = self.now() as u64;
             let n = self.markers.len();
-            let dur = if d >= 3600 { format!("{}:{:02}:{:02}", d / 3600, d / 60 % 60, d % 60) } else { format!("{}:{:02}", d / 60, d % 60) };
             let mk = match n { 0 => String::new(), 1 => " · 1 repère".into(), n => format!(" · {n} repères") };
-            crate::overlay::show(app, self.fg.monitor, false, "Enregistrement terminé", &format!("{} · {dur}{mk}", self.game));
+            crate::overlay::show(app, self.fg.monitor, "end", "Enregistrement terminé", &format!("{} · {}{mk}", self.game, hms(self.now())));
+        }
+    }
+
+    /// Bandeau court : repère posé, clip demandé.
+    fn flash(&self, app: &AppHandle, cfg: &Config, kind: &str, title: &str, sub: &str) {
+        if cfg.overlay {
+            crate::overlay::show(app, self.fg.monitor, kind, title, sub);
         }
     }
 
@@ -76,7 +81,7 @@ impl Rec {
         let tracks = self.tracks.lock().unwrap().clone();
         // Clips instantanés : leurs passages comptent comme clippés (ceux encore en attente sont coupés en fin de session).
         let clipped = self.ranges.lock().unwrap().iter().map(|r| (r.start, r.end)).collect();
-        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped });
+        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped, auto: None });
     }
 }
 
@@ -254,6 +259,8 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     let range = if id == win::HOTKEY_MARKER {
         rec.markers.push(t);
         rec.save_meta(false, 0.0);
+        let n = rec.markers.len();
+        rec.flash(app, &cfg, "mk", "Repère posé", &format!("{} · {}", hms(t), if n == 1 { "1er repère".into() } else { format!("{n}e repère") }));
         None
     } else if startstop {
         let separate_end = !cfg.clip_end_hotkey.is_empty();
@@ -261,18 +268,22 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
             // Touche de début (ou touche unique sans clip ouvert) : (re)démarre le clip avec le pré-roll.
             None => {
                 rec.open_clip = Some((t - cfg.clip_preroll).max(0.0));
+                rec.flash(app, &cfg, "clip", "Clip commencé", &hms(t));
                 None
             }
             Some(_) if separate_end && id == win::HOTKEY_CLIP => {
                 rec.open_clip = Some((t - cfg.clip_preroll).max(0.0));
+                rec.flash(app, &cfg, "clip", "Clip recommencé", &hms(t));
                 None
             }
             Some(s) => {
                 rec.open_clip = None;
+                rec.flash(app, &cfg, "clip", "Clip enregistré", &format!("{} s", (t - s).round()));
                 Some((s, t))
             }
         }
     } else {
+        rec.flash(app, &cfg, "clip", "Clip enregistré", &format!("{} s", (cfg.clip_before + cfg.clip_after).round()));
         Some(((t - cfg.clip_before).max(0.0), t + cfg.clip_after))
     };
     if let Some((start, end)) = range {
@@ -287,6 +298,11 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     if cfg.sounds {
         win::beep(true);
     }
+}
+
+fn hms(t: f64) -> String {
+    let d = t as u64;
+    if d >= 3600 { format!("{}:{:02}:{:02}", d / 3600, d / 60 % 60, d % 60) } else { format!("{}:{:02}", d / 60, d % 60) }
 }
 
 pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {

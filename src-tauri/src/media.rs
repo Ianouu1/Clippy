@@ -21,11 +21,13 @@ pub struct Meta {
     pub favorite: bool,
     /// Passages de la session déjà transformés en clips (début, fin), pour repérer les repères oubliés.
     pub clipped: Vec<(f64, f64)>,
+    /// Repères automatiques (pics de son), calculés à la première ouverture dans l'éditeur.
+    pub auto: Option<Vec<f64>>,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![] }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], auto: None }
     }
 }
 
@@ -95,10 +97,14 @@ pub fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string()
 }
 
-/// Crée un clip dans le dossier Clips à partir de morceaux `(fichier, début, fin)` mis bout à bout
-/// (concat de ffmpeg). `mode` : copy (instantané, toutes les pistes), h264 (compatible), av1 (léger).
-/// `tracks` : pistes audio à mélanger (indices ≥ 1) ; None = piste 0 (tout).
-pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[usize]>, game: &str) -> Result<PathBuf, String> {
+/// Limite d'envoi de Discord sans abonnement (10 Mo), avec de la marge.
+const DISCORD_BYTES: f64 = 9.5e6;
+
+/// Crée un clip à partir de morceaux `(fichier, début, fin)` mis bout à bout (concat de ffmpeg).
+/// `mode` : copy (instantané, toutes les pistes), h264 (compatible), av1 (léger),
+/// discord (H.264 sous 10 Mo, copié dans le presse-papiers), gif (dans Captures, copié aussi).
+/// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume)` ; None = piste 0 (tout).
+pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64)]>, game: &str) -> Result<PathBuf, String> {
     let duration: f64 = parts.iter().map(|p| p.2 - p.1).sum();
     if parts.is_empty() || parts.iter().any(|p| p.2 <= p.1) {
         return Err("Sélection vide".into());
@@ -106,19 +112,21 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     let src_ext = parts[0].0.extension().and_then(|e| e.to_str()).unwrap_or("webm").to_string();
     let ext = match mode {
         "copy" => src_ext.as_str(),
-        "h264" => "mp4",
+        "h264" | "discord" => "mp4",
+        "gif" => "gif",
         _ => "webm",
     };
+    let dir = if mode == "gif" { captures_dir(cfg)? } else { cfg.clips_dir() };
     let mut name = clean_name(name);
     if name.is_empty() {
         name = format!("Clip {}", crate::win::local_stamp());
     }
-    let mut out = cfg.clips_dir().join(format!("{name}.{ext}"));
+    let mut out = dir.join(format!("{name}.{ext}"));
     for i in 2.. {
         if !out.exists() {
             break;
         }
-        out = cfg.clips_dir().join(format!("{name} ({i}).{ext}"));
+        out = dir.join(format!("{name} ({i}).{ext}"));
     }
     let list = std::env::temp_dir().join(format!("clippy-{}-{}.txt", std::process::id(), crate::win::local_stamp().replace(' ', "_")));
     let text: String = parts
@@ -126,38 +134,81 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
         .map(|(f, s, e)| format!("file '{}'\ninpoint {s:.3}\noutpoint {e:.3}\n", f.display().to_string().replace('\'', "'\\''")))
         .collect();
     std::fs::write(&list, text).map_err(|e| e.to_string())?;
+    let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x & !1, k.y & !1));
+    let mut res = run(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 1.0));
+    if mode == "discord" && res.is_ok() {
+        // Débit constant visé, mais l'encodeur peut déborder un peu : on refait une passe plus basse.
+        let size = std::fs::metadata(&out).map(|m| m.len() as f64).unwrap_or(0.0);
+        if size > DISCORD_BYTES {
+            res = run(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 0.95 * DISCORD_BYTES / size));
+        }
+    }
+    let _ = std::fs::remove_file(&list);
+    res?;
+    if mode != "gif" {
+        let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
+        write_meta(&out, &Meta { duration, game: game.to_string(), tracks, ..Default::default() });
+        make_thumb(cfg, &out, duration);
+    }
+    if matches!(mode, "discord" | "gif") {
+        copy_file_to_clipboard(&out);
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str, tracks: Option<&[(usize, f64)]>, duration: f64, factor: f64) -> Command {
     let mut c = ffmpeg(cfg);
     if mode != "copy" {
         c.args(["-hwaccel", "auto"]);
     }
-    c.args(["-f", "concat", "-safe", "0", "-i"]).arg(&list);
-    let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x & !1, k.y & !1));
-    if let Some(f) = &crop {
-        c.args(["-vf", f]);
+    c.args(["-f", "concat", "-safe", "0", "-i"]).arg(list);
+    let mut vf: Vec<String> = crop.map(String::from).into_iter().collect();
+    // Discord : débit vidéo = ce qui reste de 9,5 Mo une fois l'audio (96 kb/s) compté.
+    let vbit = ((DISCORD_BYTES * 8.0 * factor / duration.max(1.0)) - 96_000.0).max(100_000.0) as u64;
+    match mode {
+        "discord" if vbit < 1_500_000 => vf.extend(["fps=30".into(), "scale=-2:'min(480,ih)'".into()]),
+        "discord" if vbit < 4_000_000 => vf.push("scale=-2:'min(720,ih)'".into()),
+        "gif" => vf.push("fps=15,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4".into()),
+        _ => {}
+    }
+    if !vf.is_empty() {
+        c.args(["-vf", &vf.join(",")]);
     }
     if mode == "copy" {
         c.args(["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero"]);
     } else {
         c.args(["-map", "0:v:0"]);
         match tracks {
+            _ if mode == "gif" => drop(c.arg("-an")),
             None => drop(c.args(["-map", "0:a:0?"])),
             Some([]) => drop(c.arg("-an")),
-            Some([one]) => drop(c.args(["-map", &format!("0:a:{one}")])),
-            Some(many) => {
-                let ins: String = many.iter().map(|t| format!("[0:a:{t}]")).collect();
-                c.args(["-filter_complex", &format!("{ins}amix=inputs={}:normalize=0[mix]", many.len()), "-map", "[mix]"]);
+            Some(list) => {
+                let vols: String = list.iter().enumerate().map(|(k, (t, v))| format!("[0:a:{t}]volume={v:.2}[x{k}];")).collect();
+                let ins: String = (0..list.len()).map(|k| format!("[x{k}]")).collect();
+                c.args(["-filter_complex", &format!("{vols}{ins}amix=inputs={}:normalize=0[mix]", list.len()), "-map", "[mix]"]);
             }
         }
     }
     let nvenc = cfg.encoder.contains("nvenc");
+    let h264 = cfg.encoder.replace("av1", "h264");
     match mode {
         "copy" => {}
+        "gif" => drop(c.args(["-loop", "0"])),
         "h264" => {
-            c.args(["-c:v", &cfg.encoder.replace("av1", "h264")]);
+            c.args(["-c:v", &h264]);
             if nvenc {
                 c.args(["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "21", "-b:v", "0"]);
             }
             c.args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]);
+        }
+        "discord" => {
+            let b = vbit.to_string();
+            c.args(["-c:v", &h264, "-b:v", &b, "-maxrate", &b, "-bufsize", &b]);
+            if nvenc {
+                c.args(["-preset", "p6", "-rc", "cbr"]);
+            }
+            c.args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
         }
         _ => {
             c.args(["-c:v", &cfg.encoder]);
@@ -167,20 +218,31 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
             c.args(["-c:a", "libopus", "-b:a", "160k"]);
         }
     }
-    c.arg(&out);
-    let res = run(c);
-    let _ = std::fs::remove_file(&list);
-    res?;
-    let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
-    write_meta(&out, &Meta { duration, game: game.to_string(), tracks, ..Default::default() });
-    make_thumb(cfg, &out, duration);
-    Ok(out)
+    c.arg(out);
+    c
+}
+
+/// Met le fichier dans le presse-papiers (comme un Ctrl+C dans l'Explorateur) : il se colle dans Discord.
+fn copy_file_to_clipboard(path: &Path) {
+    let _ = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -LiteralPath $env:CLIPPY_FILE"])
+        .env("CLIPPY_FILE", path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .status();
+}
+
+fn captures_dir(cfg: &Config) -> Result<PathBuf, String> {
+    let dir = PathBuf::from(&cfg.videos_dir).join("Captures");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
 }
 
 /// Image PNG (sans perte) de la vidéo à `t` secondes, recadrée si besoin, dans le dossier Captures.
 pub fn snapshot(cfg: &Config, src: &Path, t: f64, crop: Option<Crop>) -> Result<PathBuf, String> {
-    let dir = PathBuf::from(&cfg.videos_dir).join("Captures");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = captures_dir(cfg)?;
     let stem = src.file_stem().unwrap_or_default().to_string_lossy();
     let ms = (t.max(0.0) * 1000.0) as u64;
     let base = format!("{stem} {}-{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000);
@@ -307,12 +369,114 @@ pub fn add_clipped(path: &Path, ranges: &[(f64, f64)]) {
     write_meta(path, &m);
 }
 
-pub fn set_markers(path: &Path, mut markers: Vec<f64>) {
-    markers.retain(|m| m.is_finite() && *m >= 0.0);
-    markers.sort_by(|a, b| a.total_cmp(b));
+fn clean_times(mut v: Vec<f64>) -> Vec<f64> {
+    v.retain(|m| m.is_finite() && *m >= 0.0);
+    v.sort_by(|a, b| a.total_cmp(b));
+    v
+}
+
+pub fn set_markers(path: &Path, markers: Vec<f64>, auto: Option<Vec<f64>>) {
     let mut m = read_meta(path);
-    m.markers = markers;
+    m.markers = clean_times(markers);
+    if let Some(a) = auto {
+        m.auto = Some(clean_times(a));
+    }
     write_meta(path, &m);
+}
+
+/// Niveau sonore (dB) par dixième de seconde : piste « Tout » pour la forme d'onde,
+/// et piste « Micro » pour les repères automatiques (les cris), sinon « Tout » aussi.
+/// Mis en cache : `.wave` (forme d'onde) et `auto` dans les métadonnées.
+pub fn waveform(cfg: &Config, path: &Path) -> Result<(Vec<u8>, Vec<f64>), String> {
+    use std::io::Read;
+    let cache = side(path, "wave");
+    let mut meta = read_meta(path);
+    if let (Ok(peaks), Some(auto)) = (std::fs::read(&cache), meta.auto.clone()) {
+        return Ok((peaks, auto));
+    }
+    const RATE: usize = 4000;
+    const BUCKET: usize = RATE / 10;
+    let mic = meta.tracks.iter().position(|l| l == "Micro");
+    let graph = match mic {
+        Some(i) => format!("[0:a:0][0:a:{i}]amerge=inputs=2,pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c2+0.5*c3[o]"),
+        None => "[0:a:0]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1[o]".into(),
+    };
+    let mut c = ffmpeg(cfg);
+    c.arg("-i").arg(path).args(["-filter_complex", &graph, "-map", "[o]", "-ar", &RATE.to_string(), "-f", "s16le", "-"]);
+    let mut child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg introuvable : {e}"))?;
+    let mut out = child.stdout.take().ok_or("ffmpeg")?;
+    let (mut all, mut voice) = (vec![], vec![]);
+    let (mut e0, mut e1, mut n) = (0.0f64, 0.0f64, 0usize);
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut rest: Vec<u8> = vec![];
+    let db = |e: f64| (10.0 * (e / BUCKET as f64 / (32768.0 * 32768.0)).max(1e-10).log10()) as f32;
+    loop {
+        let k = out.read(&mut buf).map_err(|e| e.to_string())?;
+        if k == 0 {
+            break;
+        }
+        rest.extend_from_slice(&buf[..k]);
+        let whole = rest.len() / 4 * 4;
+        for f in rest[..whole].chunks_exact(4) {
+            let (a, b) = (i16::from_le_bytes([f[0], f[1]]) as f64, i16::from_le_bytes([f[2], f[3]]) as f64);
+            e0 += a * a;
+            e1 += b * b;
+            n += 1;
+            if n == BUCKET {
+                all.push(db(e0));
+                voice.push(db(e1));
+                (e0, e1, n) = (0.0, 0.0, 0);
+            }
+        }
+        rest.drain(..whole);
+    }
+    let _ = child.wait();
+    if all.is_empty() {
+        return Err("Pas de son".into());
+    }
+    // Rien au micro (muet, ou pas de cri) : pics du son de la partie.
+    let auto = Some(auto_markers(&voice)).filter(|a| !a.is_empty()).unwrap_or_else(|| auto_markers(&all));
+    let peaks: Vec<u8> = all.iter().map(|&d| ((d + 60.0).clamp(0.0, 60.0) / 60.0 * 255.0) as u8).collect();
+    let _ = std::fs::write(&cache, &peaks);
+    meta.auto = Some(auto.clone());
+    write_meta(path, &meta);
+    Ok((peaks, auto))
+}
+
+/// Pics de son nets (niveau sur 1 s au-dessus du 90e centile de la session + 6 dB),
+/// au plus un toutes les 45 s et un par tranche de 2 min. `db` : niveau par dixième de seconde.
+fn auto_markers(db: &[f32]) -> Vec<f64> {
+    let n = db.len();
+    let mut pre = vec![0.0f64; n + 1];
+    for (i, &d) in db.iter().enumerate() {
+        pre[i + 1] = pre[i] + 10f64.powf(d as f64 / 10.0);
+    }
+    let st: Vec<f64> = (0..n)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(5), (i + 5).min(n));
+            10.0 * ((pre[b] - pre[a]) / (b - a) as f64).max(1e-10).log10()
+        })
+        .collect();
+    let mut active: Vec<f64> = st.iter().copied().filter(|&d| d > -60.0).collect();
+    if active.len() < 100 {
+        return vec![];
+    }
+    active.sort_by(|a, b| a.total_cmp(b));
+    let thr = (active[active.len() * 9 / 10] + 6.0).max(-30.0);
+    let mut cand: Vec<usize> = (0..n).filter(|&i| st[i] >= thr).collect();
+    cand.sort_by(|&a, &b| st[b].total_cmp(&st[a]));
+    let max = n / 1200 + 1;
+    let mut picked: Vec<usize> = vec![];
+    for i in cand {
+        if picked.len() >= max {
+            break;
+        }
+        if picked.iter().all(|&p| p.abs_diff(i) >= 450) {
+            picked.push(i);
+        }
+    }
+    picked.sort();
+    picked.into_iter().map(|i| i as f64 / 10.0).collect()
 }
 
 fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
@@ -395,7 +559,7 @@ fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
 
 /// `to_bin` : corbeille (suppression manuelle) ; sinon effacement définitif (quota).
 pub fn remove(path: &Path, to_bin: bool) {
-    let mut sides = vec![side(path, "json"), side(path, "jpg")];
+    let mut sides = vec![side(path, "json"), side(path, "jpg"), side(path, "wave")];
     sides.extend((0..8).map(|i| side(path, &format!("a{i}.webm"))));
     if to_bin {
         recycle(path);
@@ -441,7 +605,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
         return Err("Un fichier porte déjà ce nom".into());
     }
     std::fs::rename(path, &to).map_err(|e| e.to_string())?;
-    for s in ["json", "jpg"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm"))) {
+    for s in ["json", "jpg", "wave"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm"))) {
         let _ = std::fs::rename(side(path, &s), side(&to, &s));
     }
     Ok(to)
@@ -449,7 +613,20 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{expired, unclipped};
+    use super::{auto_markers, expired, unclipped};
+
+    #[test]
+    fn auto_peaks() {
+        // 10 min de fond à -40 dB, deux pics nets (100 s et 300 s) et un troisième trop proche du premier.
+        let mut db = vec![-40.0f32; 6000];
+        for (t, d) in [(1000, -5.0), (1050, -8.0), (3000, -6.0)] {
+            db[t..t + 5].fill(d);
+        }
+        let got = auto_markers(&db);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!((got[0] - 100.0).abs() < 1.0 && (got[1] - 300.0).abs() < 1.0, "{got:?}");
+        assert!(auto_markers(&vec![-90.0; 6000]).is_empty());
+    }
     #[test]
     fn unclipped_markers() {
         assert_eq!(unclipped(&[5.0, 30.0, 100.0], &[(20.0, 29.5), (95.0, 120.0)]), 1);
@@ -463,5 +640,25 @@ mod tests {
         assert!(!expired(10 * d, 23 * d, 14));
         assert!(expired(10 * d, 24 * d, 14));
         assert!(!expired(30 * d, 20 * d, 14)); // date dans le futur
+    }
+}
+
+/// Essai sur une vraie session : CLIPPY_TEST_DIR contient Sessions/s.webm (cargo test -- --ignored).
+#[cfg(test)]
+#[test]
+#[ignore]
+fn real_exports() {
+    let dir = std::env::var("CLIPPY_TEST_DIR").unwrap();
+    let cfg = Config { videos_dir: dir.clone(), ..Default::default() };
+    let s = PathBuf::from(&dir).join("Sessions").join("s.webm");
+    let t = std::time::Instant::now();
+    let _ = std::fs::remove_file(side(&s, "wave"));
+    let (peaks, auto) = waveform(&cfg, &s).unwrap();
+    println!("wave {} valeurs, auto {auto:?}, {:?}", peaks.len(), t.elapsed());
+    for (mode, tracks) in [("discord", None), ("gif", None), ("h264", Some(vec![(1, 1.0), (3, 0.25)]))] {
+        let t = std::time::Instant::now();
+        let end = if mode == "gif" { 66.0 } else { 300.0 };
+        let out = export(&cfg, &[(s.clone(), 60.0, end)], None, mode, mode, tracks.as_deref(), "vodka").unwrap();
+        println!("{mode}: {} octets, {:?}", std::fs::metadata(&out).unwrap().len(), t.elapsed());
     }
 }

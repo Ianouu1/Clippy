@@ -64,7 +64,7 @@ async fn export_clip(
     crop: Option<media::Crop>,
     mode: String,
     name: String,
-    tracks: Option<Vec<usize>>,
+    tracks: Option<Vec<(usize, f64)>>,
 ) -> Result<Vec<PathBuf>, String> {
     let src = owned(&sh, &src)?;
     let cfg = sh.cfg();
@@ -99,8 +99,8 @@ fn set_favorite(app: AppHandle, sh: Sh, path: PathBuf, on: bool) -> Result<(), S
 }
 
 #[tauri::command]
-fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>) -> Result<(), String> {
-    media::set_markers(&owned(&sh, &path)?, markers);
+fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>, auto: Option<Vec<f64>>) -> Result<(), String> {
+    media::set_markers(&owned(&sh, &path)?, markers, auto);
     Ok(())
 }
 
@@ -116,6 +116,22 @@ async fn audio_tracks(sh: Sh<'_>, path: PathBuf) -> Result<Vec<Track>, String> {
     let cfg = sh.cfg();
     let t = tauri::async_runtime::spawn_blocking(move || media::extract_tracks(&cfg, &path)).await.map_err(|e| e.to_string())?;
     Ok(t.into_iter().map(|(label, path)| Track { label, path }).collect())
+}
+
+#[derive(serde::Serialize)]
+struct Wave {
+    peaks: Vec<u8>,
+    auto: Vec<f64>,
+}
+
+/// Forme d'onde (10 valeurs par seconde) et repères automatiques (sessions seulement).
+#[tauri::command]
+async fn waveform(sh: Sh<'_>, path: PathBuf) -> Result<Wave, String> {
+    let path = owned(&sh, &path)?;
+    let cfg = sh.cfg();
+    let session = path.starts_with(cfg.sessions_dir());
+    let (peaks, auto) = tauri::async_runtime::spawn_blocking(move || media::waveform(&cfg, &path)).await.map_err(|e| e.to_string())??;
+    Ok(Wave { peaks, auto: if session { auto } else { vec![] } })
 }
 
 #[tauri::command]
@@ -220,7 +236,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot
+            list_media, status, toggle_recording, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform
         ])
         .setup(move |app| {
             let h = app.handle().clone();

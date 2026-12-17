@@ -339,10 +339,12 @@ const showHint = () => {
 const V = $('#video'), tl = $('#tl'), stage = $('#stage'), ov = $('#ov'), cropEl = $('#crop');
 const E = {
   m: null, dur: 0, inT: 0, outT: 0, raf: 0, drag: null, crop: null, ratio: 0, cropOn: false, cd: null,
-  segs: [], trOn: [], aud: [], gen: 0, first: null, cur: -1,
+  segs: [], trVol: [], aud: [], gen: 0, first: null, cur: -1, auto: [], peaks: null,
 };
 const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
 const markers = () => E.m?.markers || [];
+// Repères manuels et automatiques (pics de son), triés : { t, a: automatique ? }
+const marks = () => [...markers().map(t => ({ t, a: false })), ...E.auto.map(t => ({ t, a: true }))].sort((x, y) => x.t - y.t);
 
 function openEditor(m) {
   if (S.view === 'editor') closeEditor(); // passage direct d'une vidéo à l'autre depuis le volet
@@ -353,6 +355,8 @@ function openEditor(m) {
   E.crop = null;
   E.segs = [];
   E.first = m.markers?.length ? m.markers[0] : null;
+  E.auto = [];
+  E.peaks = null;
   $('#ed-title').textContent = m.name;
   $('#ed-sub').textContent = `${m.game || '—'} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}`;
   drawFav();
@@ -365,7 +369,39 @@ function openEditor(m) {
   drawSegs();
   drawHead();
   setupTracks(m);
+  drawWave();
+  loadWave(m);
 }
+
+/* Forme d'onde de la piste « Tout » sous la timeline (10 valeurs par seconde, 0-255 = -60…0 dB). */
+function loadWave(m) {
+  const gen = E.gen;
+  call('waveform', { path: m.path }).then(w => {
+    if (!w || gen !== E.gen || E.m !== m) return;
+    E.peaks = w.peaks;
+    E.auto = w.auto;
+    drawWave();
+    drawMarks();
+    drawHead();
+  });
+}
+const wave = $('#tl-wave');
+function drawWave() {
+  const r = wave.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  const W = wave.width = Math.round(r.width * dpr), H = wave.height = Math.round(r.height * dpr);
+  const p = E.peaks, n = p?.length;
+  if (!n || !W || !E.dur) return;
+  const g = wave.getContext('2d');
+  g.fillStyle = '#ecebe838';
+  const per = n / W;
+  for (let x = 0; x < W; x++) {
+    let v = 0;
+    for (let i = Math.floor(x * per), e = Math.max(i + 1, Math.floor((x + 1) * per)); i < e && i < n; i++) v = Math.max(v, p[i]);
+    const h = Math.max(1, v / 255 * H);
+    g.fillRect(x, (H - h) / 2, 1, h);
+  }
+}
+new ResizeObserver(drawWave).observe(wave);
 
 function closeEditor() {
   E.m = null;
@@ -415,9 +451,9 @@ V.addEventListener('error', () => { if (E.m) toast('Impossible de lire cette vid
 function setupTracks(m) {
   // Une piste au nom vide = emplacement d'appli resté inutilisé : ni bouton ni lecture.
   const tr = m.tracks || [], on = tr.length > 1;
-  E.trOn = tr.map(l => !!l);
+  E.trVol = tr.map(l => (l ? 1 : 0));
   $('#tr-h').hidden = $('#tracks').hidden = !on;
-  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<button class="chip on" data-i="${i}">${esc(l)}</button>` : '').join('') : '';
+  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<button class="chip on" data-i="${i}" title="Couper / remettre">${esc(l)}</button><input type="range" min="0" max="1" step="0.05" value="1" data-i="${i}" aria-label="Volume ${esc(l)}"><output>100 %</output>` : '').join('') : '';
   if (!on) return;
   const gen = E.gen;
   call('audio_tracks', { path: m.path }).then(list => {
@@ -426,8 +462,7 @@ function setupTracks(m) {
       if (!t.path) return null;
       const a = new Audio(convertFileSrc(t.path));
       a.preload = 'auto';
-      a.muted = !E.trOn[k + 1];
-      a.volume = V.volume;
+      a.volume = V.volume * E.trVol[k + 1];
       a.playbackRate = V.playbackRate;
       a.currentTime = V.currentTime;
       if (!V.paused) a.play().catch(() => {});
@@ -436,17 +471,25 @@ function setupTracks(m) {
     V.muted = true;
   });
 }
+function setVol(i, v) {
+  E.trVol[i] = v;
+  const r = $(`#tracks input[data-i="${i}"]`);
+  r.value = v;
+  r.nextElementSibling.textContent = `${Math.round(v * 100)} %`;
+  r.previousElementSibling.classList.toggle('on', v > 0);
+  if (E.aud[i - 1]) E.aud[i - 1].volume = V.volume * v;
+}
+$('#tracks').addEventListener('input', e => setVol(+e.target.dataset.i, +e.target.value));
 $('#tracks').addEventListener('click', e => {
   const b = e.target.closest('.chip');
   if (!b) return;
-  const i = +b.dataset.i, on = E.trOn[i] = !E.trOn[i];
-  b.classList.toggle('on', on);
-  if (E.aud[i - 1]) E.aud[i - 1].muted = !on;
+  const i = +b.dataset.i;
+  if (E.trVol[i] > 0) { b.dataset.prev = E.trVol[i]; setVol(i, 0); } else setVol(i, +(b.dataset.prev || 1));
 });
 const eachA = f => { for (const a of E.aud) if (a) f(a); };
 V.addEventListener('seeking', () => eachA(a => { a.currentTime = V.currentTime; }));
 V.addEventListener('ratechange', () => eachA(a => { a.playbackRate = V.playbackRate; }));
-V.addEventListener('volumechange', () => eachA(a => { a.volume = V.volume; }));
+V.addEventListener('volumechange', () => E.aud.forEach((a, k) => { if (a) a.volume = V.volume * E.trVol[k + 1]; }));
 V.addEventListener('play', () => eachA(a => a.play().catch(() => {})));
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => eachA(a => a.pause()));
 
@@ -471,9 +514,9 @@ function drawHead() {
   ph.style.left = pct(V.currentTime);
   timeEl.textContent = `${fmtT(V.currentTime)} / ${fmtT(E.dur)}`;
   // Current marker = last one at or before the playhead (jumps land 2 s before it).
-  const ms = markers(), t = V.currentTime + 2.5;
+  const ms = marks(), t = V.currentTime + 2.5;
   let i = ms.length - 1;
-  while (i >= 0 && ms[i] > t) i--;
+  while (i >= 0 && ms[i].t > t) i--;
   if (i === E.cur) return;
   E.cur = i;
   const rows = $('#mk-list').children;
@@ -493,17 +536,18 @@ function drawRange() {
 }
 
 function drawMarks() {
-  const box = $('#tl-marks'), ms = markers();
+  const box = $('#tl-marks'), ms = marks(), n = markers().length, na = E.auto.length;
   box.replaceChildren();
   $('#mk-n').textContent = ms.length ? plural(ms.length, 'repère') : 'aucun repère';
-  $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span>${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
+  $('#mk-n').title = na ? `${n} posé${n > 1 ? 's' : ''}, ${na} automatique${na > 1 ? 's' : ''} (pics de son, en bleu)` : '';
+  $('#mk-list').innerHTML = ms.map(({ t, a }, i) => `<div class="row${a ? ' auto' : ''}" data-i="${i}"${a ? ' title="Repère automatique : pic de son"' : ''}><span>${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
   E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
-  for (const t of ms) {
+  for (const { t, a } of ms) {
     const b = document.createElement('button');
-    b.className = 'mk';
+    b.className = a ? 'mk auto' : 'mk';
     b.dataset.t = t;
-    b.title = `Repère à ${fmtDur(t)}`;
+    b.title = `${a ? 'Pic de son' : 'Repère'} à ${fmtDur(t)}`;
     b.style.left = pct(t); // CSSOM, allowed by the strict CSP (inline style attributes are not)
     box.append(b);
   }
@@ -518,16 +562,17 @@ function jumpMarker(t) {
 
 // Next/prev relative to where a jump would land (marker − 2 s); P restarts the current marker first.
 function stepMarker(dir) {
-  const ms = markers(), t = V.currentTime;
+  const ms = marks().map(x => x.t), t = V.currentTime;
   const m = dir > 0 ? ms.find(x => x - 2 > t + 0.3) : ms.findLast(x => x - 2 < t - 0.3);
   if (m != null) jumpMarker(m);
 }
 
-async function setMarkers(ms) {
+async function setMarkers(ms, auto = null) {
   const m = E.m;
   ms = [...ms].sort((a, b) => a - b);
-  if (!m || await call('set_markers', { path: m.path, markers: ms }) === undefined) return;
+  if (!m || await call('set_markers', { path: m.path, markers: ms, auto }) === undefined) return;
   m.markers = ms;
+  if (auto) E.auto = auto;
   if (E.m === m) { drawMarks(); drawHead(); }
 }
 function addMarker() {
@@ -540,9 +585,11 @@ $('#mk-add').addEventListener('click', addMarker);
 $('#mk-list').addEventListener('click', e => {
   const r = e.target.closest('.row');
   if (!r) return;
-  const i = +r.dataset.i;
-  if (e.target.closest('.x')) setMarkers(markers().filter((_, j) => j !== i));
-  else jumpMarker(markers()[i]);
+  const k = marks()[+r.dataset.i];
+  if (!k) return;
+  if (!e.target.closest('.x')) jumpMarker(k.t);
+  else if (k.a) setMarkers(markers(), E.auto.filter(x => x !== k.t));
+  else setMarkers(markers().filter(x => x !== k.t));
 });
 
 /* ---------- segments ---------- */
@@ -712,26 +759,27 @@ cropEl.addEventListener('pointermove', e => {
 for (const ev of ['pointerup', 'pointercancel']) cropEl.addEventListener(ev, () => { E.cd = null; });
 
 /* ---------- export ---------- */
-const mode = () => $('#modes input:checked').value;
-$('#modes').addEventListener('change', () => {
+const mode = () => $('input[name="mode"]:checked').value;
+const onMode = () => {
   const copy = mode() === 'copy';
   $('#crop-on').disabled = copy;
   $('#ratios').classList.toggle('off', copy);
-  $('#tracks').classList.toggle('off', copy);
+  $('#tracks').classList.toggle('off', copy || mode() === 'gif');
   if (copy) setCrop(false);
-});
+};
+$('#modes').addEventListener('change', onMode);
+$('#modes2').addEventListener('change', onMode);
 
 $('#export').addEventListener('click', async e => {
   const b = e.currentTarget, m = E.m, n = E.segs.length;
   const ranges = n ? E.segs.map(s => [...s]) : [[E.inT, E.outT]];
   if (!m || (!n && E.outT - E.inT < 0.1)) return;
-  // null = backend default (full mix / all tracks); else the enabled tracks to mix.
+  // null = piste « Tout » telle quelle ; sinon les pistes à mélanger [indice, volume].
   let tracks = null;
   const nt = m.tracks?.length || 0;
-  if (nt > 1 && mode() !== 'copy') {
-    const sel = [];
-    for (let i = 1; i < nt; i++) if (E.trOn[i]) sel.push(i);
-    if (sel.length < m.tracks.filter((l, i) => i && l).length) tracks = sel;
+  if (nt > 1 && mode() !== 'copy' && m.tracks.some((l, i) => i && l && E.trVol[i] !== 1)) {
+    tracks = [];
+    for (let i = 1; i < nt; i++) if (E.trVol[i] > 0) tracks.push([i, E.trVol[i]]);
   }
   let crop = null;
   if (E.cropOn) {
@@ -749,8 +797,9 @@ $('#export').addEventListener('click', async e => {
   if (out && E.m === m) E.segs = [];
   drawSegs();
   if (out) {
-    const k = out.length, s = k > 1 ? 's' : '';
-    toast(`${k} clip${s} créé${s}`);
+    const k = out.length, s = k > 1 ? 's' : '', md = mode();
+    // Un seul fichier tient dans le presse-papiers : le dernier créé.
+    toast(md === 'gif' ? 'GIF copié : Ctrl+V pour le coller' : md === 'discord' ? `Clip copié${k > 1 ? ' (le dernier)' : ''} : Ctrl+V dans Discord` : `${k} clip${s} créé${s}`);
     loadMedia();
   }
 });

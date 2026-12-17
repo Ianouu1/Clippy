@@ -92,7 +92,7 @@
           <button class="btn" id="seg-add" title="Entrée">+ Ajouter la sélection</button>
           <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
           <h4 id="tr-h" hidden>Pistes audio</h4>
-          <div class="chips" id="tracks" hidden></div>
+          <div class="trks" id="tracks" hidden></div>
           </div><div class="grp">
           <h4>Cadre</h4>
           <label class="chk"><input type="checkbox" id="crop-on"> Recadrer <span class="m mono" id="crop-info"></span></label>
@@ -104,6 +104,10 @@
             <label title="Sans réencodage : instantané, coupe sur l'image clé la plus proche, pas de recadrage"><input type="radio" name="mode" value="copy">Rapide</label>
             <label title="H.264 : lisible partout (Discord, téléphones, réseaux)"><input type="radio" name="mode" value="h264" checked>Compatible</label>
             <label title="AV1 : le fichier le plus petit, encodage plus long"><input type="radio" name="mode" value="av1">Léger</label>
+          </div>
+          <div class="seg" id="modes2">
+            <label title="H.264 sous 10 Mo, copié dans le presse-papiers : Ctrl+V dans Discord"><input type="radio" name="mode" value="discord">Discord</label>
+            <label title="Sans son, 15 images/s, dans Vidéos\Clippy\Captures, copié dans le presse-papiers"><input type="radio" name="mode" value="gif">GIF</label>
           </div>
           <input id="clip-name" placeholder="Nom du clip" spellcheck="false">
           <button class="btn primary wide" id="export">Créer le clip</button>
@@ -118,6 +122,7 @@
         </div>
         <div class="tl" id="tl">
           <div class="tl-track"></div>
+          <canvas class="tl-wave" id="tl-wave"></canvas>
           <div id="tl-segs"></div>
           <div class="tl-range" id="tl-range"></div>
           <div id="tl-marks"></div>
