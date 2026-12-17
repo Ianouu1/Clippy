@@ -1,51 +1,79 @@
 # Clippy
 
-Enregistreur de parties + éditeur de clips pour Windows. Sans pub, sans compte, sans limites.
+Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, sans compte, sans limites.
 
-## Fonctionnement
+## Enregistrement
 
 - **Détection automatique** (toutes les 2 s, ~0 coût) : toute fenêtre au premier plan qui couvre son écran
   (plein écran exclusif ou fenêtré sans bordure) et dont l'exe n'est pas en liste noire (navigateurs,
   lecteurs vidéo, Discord…) est considérée comme un jeu. Aucune base de jeux à mettre à jour : un nouveau
-  jeu ou un launcher privé (ex. GTA RP) est pris directement. Liste blanche pour les jeux fenêtrés.
-- **Enregistrement** : `ffmpeg` capture l'écran du jeu (DXGI Desktop Duplication) et l'encode en **AV1 NVENC** :
-  l'image ne quitte jamais le GPU. Son du PC via WASAPI loopback (+ micro optionnel), Opus 160 kb/s.
-  Fichier `.webm` lu directement par l'interface. Mesuré sur GTA : ~1,6 % d'un cœur CPU, encodeur GPU 2 %,
-  ~10 Mb/s (≈ 4,5 Go/h) en CQ 34, VMAF 88.
+  jeu ou un launcher privé (ex. GTA RP) est pris directement. Liste blanche pour les jeux fenêtrés
+  (jokers acceptés : `*GTAProcess.exe`).
+- **Ou au choix** : la flèche à côté d'« Enregistrer » liste les écrans et les fenêtres ouvertes (même réduites),
+  avec un aperçu en direct de chacun.
+- **Capture** par `ffmpeg` : `ddagrab` pour un écran, `gfxcapture` pour une fenêtre sous Windows 11.
+  Sous Windows 10, une fenêtre est filmée en recadrant l'écran sur elle (pas de cadre jaune, mais ce qui passe
+  devant est filmé et un déplacement n'est pas suivi).
+- **Tous les PC** : l'encodeur est choisi tout seul au lancement, du meilleur au plus lent :
+  AV1 NVIDIA (RTX 40xx) ou AMD (RX 7000+), VP9 sur la puce Intel, H.264 matériel NVIDIA / AMD / Intel
+  (GTX 10/16, RTX 20/30, RX 5000/6000…), copie entre deux cartes (portables), et en dernier recours le processeur
+  (x264). AV1/VP9 donnent un `.webm`, H.264 un `.mkv`. Mesuré sur GTA en AV1 : ~1,6 % d'un cœur CPU,
+  encodeur GPU 2 %, ~10 Mb/s (≈ 4,5 Go/h) en qualité 34, VMAF 88.
 - **Changement d'écran** : si la fenêtre du jeu passe sur un autre écran (ex. écran → télé), la capture bascule
   dessus en ~4 s (nouvelle session à la suite, sans trou).
-- L'enregistrement s'arrête quand le process du jeu se ferme (Alt+F4 compris : la capture ne dépend pas du jeu).
-- **Pistes audio séparées** : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro.
-  À l'export on garde celles qu'on veut.
-- **F8 : repère.** Pose juste une marque ; dans l'éditeur on va de repère en repère (N / P) et on coupe soi-même.
-- **Alt+F8 : clip instantané**, mode « dernières secondes » (30 s avant, 5 s après) ou « début/fin »
-  (1er appui = début avec 10 s de pré-roll, 2e = fin, ou deux touches séparées ex. Alt+Num1 / Alt+Num2 ;
-  un clip jamais fermé l'est en fin de partie).
-  Le clip est prêt quelques secondes après, découpé dans un tampon circulaire de segments de 4 s.
-- **Alt+F9** : démarre/arrête un enregistrement manuel. Chaque raccourci est modifiable ou désactivable.
+- L'enregistrement s'arrête quand le process du jeu se ferme (Alt+F4 compris). Arrêter à la main met le jeu
+  en pause : le bouton devient « Reprendre ».
+- **Pistes audio séparées** (WASAPI, Opus) : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro,
+  plus une piste par appli qui se met à jouer du son (Chrome, Spotify…, 4 au plus). À l'export, on garde
+  celles qu'on veut et on règle le volume de chacune.
+- **Bandeau en jeu** (5 s, en haut à droite, invisible dans la vidéo) au début et à la fin d'un enregistrement,
+  d'un clip ou d'un repère. Sons de confirmation désactivables.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,
   les sessions interrompues (crash, PC éteint) sont réparées ; si ffmpeg meurt en pleine partie, une nouvelle
   session repart toute seule.
-- **Interface** (Tauri/WebView2) : clips, sessions, éditeur (repères, segments multiples exportés à part ou fusionnés,
-  touches J/K/L, I/O, N/P/M, choix des pistes, découpe, recadrage 16:9 / 9:16 / 1:1 / 4:5,
-  export rapide, H.264 compatible ou AV1 léger), réglages. Fermer la fenêtre la **détruit** : Clippy
-  retombe à ~27 Mo dans la zone de notification.
-- Quota : au-delà de la limite (150 Go par défaut), les plus vieilles sessions sont supprimées. Jamais les clips.
 
-Vidéos : `%USERPROFILE%\Videos\Clippy\{Sessions,Clips}`. Réglages : `%APPDATA%\Clippy\config.json`.
+## Raccourcis (modifiables ou désactivables)
+
+- **F8 : repère.** Pose juste une marque ; dans l'éditeur on va de repère en repère (N / P) et on coupe soi-même.
+- **Alt+F8 : clip instantané**, mode « dernières secondes » (30 s avant, 5 s après) ou « début/fin »
+  (1er appui = début avec 10 s ajoutées avant, 2e = fin, ou deux touches séparées ; un clip jamais fermé
+  l'est en fin de partie). Le clip est prêt quelques secondes après, découpé dans un tampon de segments de 4 s.
+- **Alt+F9** : démarre / arrête un enregistrement.
+
+## Interface
+
+- **Clips et Sessions** : favoris, renommage, sélection multiple (Ctrl/Maj+clic, Ctrl+A, clic sur une date =
+  toute la journée) et suppression groupée.
+- **Éditeur** : frise avec forme d'onde, repères posés + **repères automatiques** sur les pics de son,
+  barre de lecture au survol de la vidéo, « Garder les 15 s / 30 s / 1 min », sélection en boucle (R),
+  segments multiples exportés à part ou fusionnés, choix et volume des pistes, recadrage
+  16:9 / 9:16 / 1:1 / 4:5, capture PNG sans perte (S), raccourcis J/K/L, I/O, N/P/M, F2, F.
+- **Export** : Rapide (sans réencodage), Compatible (H.264), Léger (AV1), **Discord** (H.264 sous 10 Mo,
+  copié dans le presse-papiers : Ctrl+V dans Discord) et **GIF** (copié aussi).
+- **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (les plus vieilles d'abord) ; clips envoyés
+  à la corbeille après N jours (désactivé par défaut). Les favoris ne sont jamais touchés.
+- Réglages enregistrés à chaque changement. Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
+  zone de notification.
+
+Vidéos : `%USERPROFILE%\Videos\Clippy\{Sessions,Clips,Captures}`. Réglages : `%APPDATA%\Clippy\config.json`.
 
 ## Prérequis
 
-- GPU NVIDIA (RTX 40xx pour l'AV1) ; autre GPU : changer `encoder` dans les réglages avancés.
-- `ffmpeg` ≥ 6.0 dans le PATH (ou chemin dans les réglages avancés).
+- Windows 10 ou 11, n'importe quelle carte graphique (voir plus haut).
+- `ffmpeg` ≥ 8.1 : installé par l'installeur via winget s'il manque, retrouvé tout seul même hors du PATH
+  (sinon, chemin dans les réglages).
 
-## Compiler
+## Compiler et mettre à jour
 
 ```powershell
-cd src-tauri
-cargo tauri build
+powershell -ExecutionPolicy Bypass -File outils\maj.ps1
 ```
 
-Installeur : `src-tauri/target/release/bundle/nsis/Clippy_0.1.0_x64-setup.exe`.
+Le script récupère GitHub (`git pull`), compile (`cargo tauri build`, ~2 à 4 min), copie `clippy.exe` et
+l'installeur dans `dist/` (hors git), installe sans question dans `%LOCALAPPDATA%\Clippy` et relance.
+C'est aussi ce que fait le bouton **Réglages → Système → Mettre à jour**, et Clippy le lance tout seul
+(toutes les 15 min) quand le code local ou GitHub est plus récent que lui, s'il est au repos : aucun
+enregistrement, aucun jeu en pause, fenêtre fermée.
 
-Copies prêtes à l'emploi dans `dist/` (`Clippy.exe` portable + installeur), hors git.
+Il faut Rust et `tauri-cli` (`cargo install tauri-cli`). L'installeur seul :
+`src-tauri/target/release/bundle/nsis/Clippy_0.1.0_x64-setup.exe`.
