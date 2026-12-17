@@ -216,6 +216,7 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 
 .tlrow { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; }
 .mknav { display: flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.tl-scroll { overflow-x: auto; overflow-y: hidden; padding-top: 8px; margin-top: -8px; scrollbar-width: thin; }
 .tl { position: relative; height: 46px; cursor: pointer; touch-action: none; }
 .tl-track { position: absolute; left: 0; right: 0; top: 10px; bottom: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .tl-wave { position: absolute; left: 1px; top: 11px; width: calc(100% - 2px); height: calc(100% - 18px); pointer-events: none; }

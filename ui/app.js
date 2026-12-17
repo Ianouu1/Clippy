@@ -398,6 +398,7 @@ function openEditor(m) {
   E.first = m.markers?.length ? m.markers[0] : null;
   E.auto = [];
   E.peaks = null;
+  setZoom(1, 0);
   $('#ed-title').textContent = m.name;
   $('#ed-sub').textContent = `${m.game || '—'} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}`;
   drawFav();
@@ -618,6 +619,7 @@ $('#hud-full').addEventListener('click', toggleFull);
 document.addEventListener('fullscreenchange', () => { $('#hud-full i').textContent = document.fullscreenElement ? '\uE73F' : '\uE740'; });
 function drawHead() {
   ph.style.left = pct(V.currentTime);
+  if (E.dur) followHead();
   hudFill.style.width = pct(V.currentTime);
   hudTime.textContent = `${fmtDur(V.currentTime)} / ${fmtDur(E.dur)}`;
   // Current marker = last one at or before the playhead (jumps land 2 s before it).
@@ -755,6 +757,31 @@ $('#seg-list').addEventListener('click', e => {
   seek(E.inT);
   drawRange();
 });
+
+/* Zoom de la frise : la frise s'élargit dans une zone qui défile, toutes les positions restent en %.
+   Molette = zoom autour du curseur, Maj+molette (ou glissé horizontal du pavé tactile) = défiler. */
+const tlScroll = $('#tl-scroll');
+let tlZoom = 1;
+function setZoom(z, x) {
+  // Plafond : la forme d'onde est un <canvas>, limité à ~32 000 px de large.
+  const max = Math.max(1, Math.min(80, 30000 / ((tlScroll.clientWidth || 1) * (devicePixelRatio || 1))));
+  const at = (tlScroll.scrollLeft + x) / (tl.offsetWidth || 1);
+  tlZoom = clamp(z, 1, max);
+  tl.style.width = tlZoom * 100 + '%';
+  tlScroll.scrollLeft = at * tl.offsetWidth - x;
+}
+tlScroll.addEventListener('wheel', e => {
+  if (!E.dur) return;
+  e.preventDefault();
+  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { tlScroll.scrollLeft += e.deltaX || e.deltaY; return; }
+  setZoom(tlZoom * Math.exp(-e.deltaY / 300), e.clientX - tlScroll.getBoundingClientRect().left);
+}, { passive: false });
+// Zoomé : la frise suit la tête de lecture quand elle sort de la zone visible.
+function followHead() {
+  if (tlZoom <= 1 || E.drag) return;
+  const x = V.currentTime / E.dur * tl.offsetWidth, w = tlScroll.clientWidth, l = tlScroll.scrollLeft;
+  if (x < l || x > l + w) tlScroll.scrollLeft = x - w * 0.1;
+}
 
 function tlMove(e) {
   const r = tl.getBoundingClientRect();
