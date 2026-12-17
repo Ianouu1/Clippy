@@ -787,6 +787,15 @@ function tlMove(e) {
   const r = tl.getBoundingClientRect();
   const t = clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur;
   if (E.drag === 'seek') { setLoop(false); V.currentTime = t; drawHead(); return; }
+  if (E.drag === 'move') {
+    // Toute la sélection glisse, sa durée ne change pas.
+    if (Math.abs(e.clientX - E.grab.x) < 3 && !E.grab.moved) return;
+    E.grab.moved = true;
+    const len = E.outT - E.inT;
+    E.inT = clamp(t - E.grab.off, 0, E.dur - len);
+    E.outT = E.inT + len;
+    return drawRange();
+  }
   if (E.drag === 'in') E.inT = Math.min(t, E.outT - 0.1);
   else E.outT = Math.max(t, E.inT + 0.1);
   drawRange();
@@ -795,12 +804,23 @@ tl.addEventListener('pointerdown', e => {
   if (!E.dur) return;
   const mk = e.target.closest('.mk');
   if (mk) return jumpMarker(+mk.dataset.t);
-  E.drag = e.target.dataset.h || 'seek';
+  // Sélection = toute la vidéo (rien de choisi) : glisser dedans fait défiler la lecture, comme avant.
+  const whole = E.inT <= 0 && E.outT >= E.dur;
+  E.drag = e.target.dataset.h || (e.target.id === 'tl-range' && !whole ? 'move' : 'seek');
   tl.setPointerCapture(e.pointerId);
+  if (E.drag === 'move') {
+    const r = tl.getBoundingClientRect();
+    E.grab = { x: e.clientX, off: (e.clientX - r.left) / r.width * E.dur - E.inT, moved: false };
+    return;
+  }
   tlMove(e);
 });
 tl.addEventListener('pointermove', e => { if (E.drag) tlMove(e); });
-for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, () => { E.drag = null; });
+for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, e => {
+  // Simple clic dans la sélection (sans glisser) : déplace la tête de lecture, comme ailleurs sur la frise.
+  if (ev === 'pointerup' && E.drag === 'move' && !E.grab.moved) { E.drag = 'seek'; tlMove(e); }
+  E.drag = null;
+});
 
 document.addEventListener('keydown', e => {
   if (S.view !== 'editor' || !E.m || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;

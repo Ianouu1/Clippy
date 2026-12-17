@@ -457,8 +457,9 @@ pub fn waveform(cfg: &Config, path: &Path) -> Result<(Vec<u8>, Vec<f64>), String
     if all.is_empty() {
         return Err("Pas de son".into());
     }
+    // Repères auto calculés une seule fois : seule la forme d'onde est refaite, les repères supprimés ne reviennent pas.
     // Rien au micro (muet, ou pas de cri) : pics du son de la partie.
-    let auto = Some(auto_markers(&voice)).filter(|a| !a.is_empty()).unwrap_or_else(|| auto_markers(&all));
+    let auto = meta.auto.clone().unwrap_or_else(|| Some(auto_markers(&voice)).filter(|a| !a.is_empty()).unwrap_or_else(|| auto_markers(&all)));
     let peaks: Vec<u8> = all.iter().map(|&d| ((d + 60.0).clamp(0.0, 60.0) / 60.0 * 255.0) as u8).collect();
     let _ = std::fs::write(&cache, &peaks);
     meta.auto = Some(auto.clone());

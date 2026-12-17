@@ -221,7 +221,8 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .tl-track { position: absolute; left: 0; right: 0; top: 10px; bottom: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .tl-wave { position: absolute; left: 1px; top: 11px; width: calc(100% - 2px); height: calc(100% - 18px); pointer-events: none; }
 .tl-seg { position: absolute; top: 10px; bottom: 6px; background: #ecebe814; border-top: 3px solid #8d8b87; pointer-events: none; }
-.tl-range { position: absolute; top: 10px; bottom: 6px; border: 2px solid var(--text); background: #ecebe824; border-radius: 3px; pointer-events: none; }
+.tl-range { position: absolute; top: 10px; bottom: 6px; border: 2px solid var(--text); background: #ecebe824; border-radius: 3px; cursor: grab; }
+.tl-range:active { cursor: grabbing; }
 /* Durée de la sélection, lisible sans regarder le panneau */
 .tl-range::after { content: attr(data-d); position: absolute; left: 50%; top: -1px; transform: translate(-50%, -100%); padding: 0 6px; border-radius: 3px 3px 0 0; background: var(--text); color: #111; font: 600 11px/16px var(--mono); white-space: nowrap; }
 .tl-h { position: absolute; top: 16px; bottom: 12px; width: 7px; margin-left: -3.5px; background: var(--text); border-radius: 2px; cursor: ew-resize; }
