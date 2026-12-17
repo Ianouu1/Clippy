@@ -506,6 +506,66 @@ pub fn waveform(cfg: &Config, path: &Path) -> Result<(Vec<u8>, Vec<f64>), String
     Ok((peaks, auto))
 }
 
+/// Forme d'onde de chaque piste (même échelle que `waveform` : 0-255 = -60…0 dB par dixième de seconde),
+/// indexée comme `Meta.tracks` ; vide pour la piste 0 (déjà dans `waveform`) et les emplacements inutilisés.
+/// Un seul décodage pour toutes les pistes (amerge), mis en cache dans `.tracks`.
+pub fn track_waves(cfg: &Config, path: &Path) -> Result<Vec<Vec<u8>>, String> {
+    use std::io::Read;
+    let labels = read_meta(path).tracks;
+    let mut out = vec![vec![]; labels.len()];
+    let idx: Vec<usize> = (1..labels.len()).filter(|&i| !labels[i].is_empty()).collect();
+    if idx.is_empty() {
+        return Ok(out);
+    }
+    let cache = side(path, "tracks");
+    if let Some(v) = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Vec<Vec<u8>>>(&b).ok()).filter(|v| v.len() == out.len()) {
+        return Ok(v);
+    }
+    const RATE: usize = 4000;
+    const BUCKET: usize = RATE / 10;
+    let k = idx.len();
+    // Chaque piste est stéréo : on la ramène à un canal, k canaux entrelacés en sortie.
+    let ins: String = idx.iter().map(|i| format!("[0:a:{i}]")).collect();
+    let pans: String = (0..k).map(|j| format!("|c{j}=0.5*c{}+0.5*c{}", 2 * j, 2 * j + 1)).collect();
+    let graph = if k == 1 { format!("{ins}pan=mono{pans}[o]") } else { format!("{ins}amerge=inputs={k},pan={k}c{pans}[o]") };
+    let mut c = ffmpeg(cfg);
+    c.arg("-i").arg(path).args(["-filter_complex", &graph, "-map", "[o]", "-ar", &RATE.to_string(), "-f", "s16le", "-"]);
+    let mut child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg introuvable : {e}"))?;
+    let mut pipe = child.stdout.take().ok_or("ffmpeg")?;
+    let (mut e, mut n) = (vec![0f64; k], 0usize);
+    let (mut buf, mut rest) = (vec![0u8; 64 * 1024], vec![]);
+    let frame = 2 * k;
+    loop {
+        let got = pipe.read(&mut buf).map_err(|e| e.to_string())?;
+        if got == 0 {
+            break;
+        }
+        rest.extend_from_slice(&buf[..got]);
+        let whole = rest.len() / frame * frame;
+        for f in rest[..whole].chunks_exact(frame) {
+            for (j, s) in f.chunks_exact(2).enumerate() {
+                let x = i16::from_le_bytes([s[0], s[1]]) as f64;
+                e[j] += x * x;
+            }
+            n += 1;
+            if n == BUCKET {
+                for (j, &i) in idx.iter().enumerate() {
+                    let d = 10.0 * (e[j] / BUCKET as f64 / (32768.0 * 32768.0)).max(1e-10).log10();
+                    out[i].push(((d + 60.0).clamp(0.0, 60.0) / 60.0 * 255.0) as u8);
+                }
+                (e, n) = (vec![0f64; k], 0);
+            }
+        }
+        rest.drain(..whole);
+    }
+    let _ = child.wait();
+    if out[idx[0]].is_empty() {
+        return Err("Pas de son".into());
+    }
+    let _ = std::fs::write(&cache, serde_json::to_vec(&out).unwrap_or_default());
+    Ok(out)
+}
+
 /// Pics de son nets (niveau sur 1 s au-dessus du 90e centile de la session + 10 dB),
 /// au plus un toutes les 45 s et un par tranche de 5 min. `db` : niveau par dixième de seconde.
 fn auto_markers(db: &[f32]) -> Vec<f64> {
@@ -690,7 +750,7 @@ fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
 }
 
 fn side_exts() -> impl Iterator<Item = String> {
-    ["json", "jpg", "wave", "wave2"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm")))
+    ["json", "jpg", "wave", "wave2", "tracks"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm")))
 }
 
 /// Effacement définitif de la vidéo et de ses fichiers annexes.
@@ -718,6 +778,21 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    #[test]
+    #[ignore] // CLIPPY_TRACK_FILE=<session.webm> cargo test track_waves_real -- --ignored --nocapture
+    fn track_waves_real() {
+        let p = PathBuf::from(std::env::var("CLIPPY_TRACK_FILE").unwrap());
+        let _ = std::fs::remove_file(side(&p, "tracks"));
+        let t = std::time::Instant::now();
+        let w = track_waves(&Config::default(), &p).unwrap();
+        let labels = read_meta(&p).tracks;
+        for (l, v) in labels.iter().zip(&w) {
+            println!("{l:>10} : {} valeurs, max {}", v.len(), v.iter().max().unwrap_or(&0));
+        }
+        println!("{:?}", t.elapsed());
+    }
+
     use super::{auto_markers, expired, unclipped};
 
     #[test]

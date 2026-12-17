@@ -108,8 +108,6 @@
           <div class="rows" id="seg-list"></div>
           <button class="btn" id="seg-add" title="Entrée">+ Ajouter la sélection</button>
           <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
-          <h4 id="tr-h" hidden>Pistes audio</h4>
-          <div class="trks" id="tracks" hidden></div>
           </div><div class="grp">
           <h4>Cadre</h4>
           <label class="chk"><input type="checkbox" id="crop-on"> Recadrer <span class="m mono" id="crop-info"></span></label>
@@ -137,11 +135,13 @@
           <span id="mk-n"></span>
           <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
           <button class="btn icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
+          <button class="btn icon" id="tl-split" title="Pistes séparées" hidden><i>&#xE8FD;</i></button>
         </div>
         <div class="tl-scroll" id="tl-scroll" title="Ctrl+molette : zoom · molette : défiler">
           <div class="tl" id="tl">
             <div class="tl-track"></div>
             <canvas class="tl-wave" id="tl-wave"></canvas>
+            <canvas class="tl-lanes" id="tl-lanes"></canvas>
             <div id="tl-segs"></div>
             <div class="tl-range" id="tl-range"></div>
             <div id="tl-marks"></div>
@@ -151,6 +151,7 @@
           </div>
         </div>
       </div>
+      <div class="trks" id="tracks" hidden></div>
       <div class="rows mklist" id="mk-list"></div>
     </section>
 

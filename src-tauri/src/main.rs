@@ -189,6 +189,13 @@ async fn waveform(sh: Sh<'_>, path: PathBuf) -> Result<Wave, String> {
     Ok(Wave { peaks, auto: if session { auto } else { vec![] } })
 }
 
+/// Forme d'onde de chaque piste audio, pour les afficher séparément sous la frise.
+#[tauri::command]
+async fn track_waves(sh: Sh<'_>, path: PathBuf) -> Result<Vec<Vec<u8>>, String> {
+    let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
+    tauri::async_runtime::spawn_blocking(move || media::track_waves(&cfg, &path)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn delete_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
     media::trash(&sh.cfg(), &owned(&sh, &path)?)?;
@@ -409,7 +416,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, list_sources, record_source, source_thumb, export_clip, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, list_sources, record_source, source_thumb, export_clip, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

@@ -421,7 +421,7 @@ const showHint = () => {
 const V = $('#video'), tl = $('#tl'), stage = $('#stage'), ov = $('#ov'), cropEl = $('#crop');
 const E = {
   m: null, dur: 0, inT: 0, outT: 0, raf: 0, drag: null, crop: null, ratio: 0, cropOn: false, cd: null,
-  segs: [], trVol: [], aud: [], gen: 0, first: null, cur: -1, auto: [], peaks: null,
+  segs: [], trVol: [], aud: [], gen: 0, first: null, cur: -1, auto: [], peaks: null, peaksP: Promise.resolve(), tw: null,
 };
 const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
 const markers = () => E.m?.markers || [];
@@ -452,15 +452,14 @@ function openEditor(m) {
   drawRange();
   drawSegs();
   drawHead();
-  setupTracks(m);
-  drawWave();
   loadWave(m);
+  setupTracks(m);
 }
 
 /* Forme d'onde de la piste « Tout » sous la timeline (10 valeurs par seconde, 0-255 = -60…0 dB). */
 function loadWave(m) {
   const gen = E.gen;
-  call('waveform', { path: m.path }).then(w => {
+  (E.peaksP = call('waveform', { path: m.path })).then(w => {
     if (!w || gen !== E.gen || E.m !== m) return;
     E.peaks = w.peaks;
     E.auto = w.auto;
@@ -471,20 +470,77 @@ function loadWave(m) {
   });
 }
 const wave = $('#tl-wave');
-function drawWave() {
-  const r = wave.getBoundingClientRect(), dpr = devicePixelRatio || 1;
-  const W = wave.width = Math.round(r.width * dpr), H = wave.height = Math.round(r.height * dpr);
-  const p = E.peaks, n = p?.length;
-  if (!n || !W || !E.dur) return;
-  const g = wave.getContext('2d');
-  g.fillStyle = '#ecebe838';
-  const per = n / W;
+/* Une couleur par piste, la même sur la frise et sur la pastille. */
+const TR_COLORS = ['#6aa9ff', '#58c48e', '#ef8a5b', '#c48ef0', '#5fd0d0', '#f07fae', '#b5c25a'];
+const trColor = i => TR_COLORS[(i - 1) % TR_COLORS.length];
+const lanes = $('#tl-lanes');
+// Pistes réelles (ni « Tout » ni emplacement vide), dans l'ordre de la vidéo.
+const trIdx = () => (E.m?.tracks || []).flatMap((l, i) => (i && l ? [i] : []));
+function setSplit() {
+  const on = !$('#tl-split').hidden && localStorage.split === '1';
+  tl.classList.toggle('split', on);
+  tl.style.setProperty('--n', on ? trIdx().length : 0);
+  $('#tl-split').classList.toggle('on', on);
+}
+$('#tl-split').addEventListener('click', () => { localStorage.split = localStorage.split === '1' ? '0' : '1'; setSplit(); drawWave(); });
+
+// 0-255 = -60…0 dB ; le mélange se fait en amplitude, puis on revient à l'échelle en dB.
+const amp = v => (v ? 10 ** ((v / 255 * 60 - 60) / 20) : 0);
+const fromAmp = a => (a > 0.001 ? Math.max(0, Math.min(1, (20 * Math.log10(a) + 60) / 60)) : 0);
+function bins(p, W) {
+  const n = p.length, per = n / W, out = new Uint8Array(W);
   for (let x = 0; x < W; x++) {
     let v = 0;
     for (let i = Math.floor(x * per), e = Math.max(i + 1, Math.floor((x + 1) * per)); i < e && i < n; i++) v = Math.max(v, p[i]);
-    const h = Math.max(1, v / 255 * H);
-    g.fillRect(x, (H - h) / 2, 1, h);
+    out[x] = v;
   }
+  return out;
+}
+function canvas(c) {
+  const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr);
+  c.height = Math.round(r.height * dpr);
+  return [c.getContext('2d'), c.width, c.height, dpr];
+}
+/* Frise : mélange de toutes les pistes, coloré par piste (au volume réglé) ; en mode séparé, une ligne par piste. */
+function drawWave() {
+  const [g, W, H] = canvas(wave);
+  const ids = trIdx(), tw = E.tw && ids.every(i => E.tw[i]?.length) ? E.tw : null;
+  if (!W || !E.dur) return;
+  if (!tw) {
+    if (E.peaks?.length) {
+      g.fillStyle = '#ecebe838';
+      bins(E.peaks, W).forEach((v, x) => { const h = Math.max(1, v / 255 * H); g.fillRect(x, (H - h) / 2, 1, h); });
+    }
+  } else {
+    const bs = ids.map(i => bins(tw[i], W)), vol = ids.map(i => E.trVol[i]);
+    for (let x = 0; x < W; x++) {
+      const a = bs.map((b, k) => amp(b[x]) * vol[k]), sum = a.reduce((s, y) => s + y, 0);
+      const h = fromAmp(sum) * H;
+      if (h < 1) continue;
+      let y = (H - h) / 2;
+      a.forEach((y2, k) => {
+        if (!y2) return;
+        g.fillStyle = TR_COLORS[(ids[k] - 1) % TR_COLORS.length] + '99';
+        g.fillRect(x, y, 1, h * y2 / sum);
+        y += h * y2 / sum;
+      });
+    }
+  }
+  drawLanes(tw, ids);
+}
+function drawLanes(tw, ids) {
+  const [g, W, , dpr] = canvas(lanes);
+  if (!W || !tl.classList.contains('split')) return;
+  const L = 18 * dpr, H = 14 * dpr;
+  ids.forEach((i, k) => {
+    const y0 = k * L + 2 * dpr;
+    g.fillStyle = '#ffffff0a';
+    g.fillRect(0, y0, W, H);
+    if (!tw) return;
+    g.fillStyle = trColor(i) + (E.trVol[i] > 0 ? 'cc' : '40');
+    bins(tw[i], W).forEach((v, x) => { const h = fromAmp(amp(v) * Math.max(E.trVol[i], 0.25)) * H; if (h >= 1) g.fillRect(x, y0 + (H - h) / 2, 1, h); });
+  });
 }
 new ResizeObserver(drawWave).observe(wave);
 
@@ -575,10 +631,20 @@ function setupTracks(m) {
   // Une piste au nom vide = emplacement d'appli resté inutilisé : ni bouton ni lecture.
   const tr = m.tracks || [], on = tr.length > 1;
   E.trVol = tr.map(l => (l ? 1 : 0));
-  $('#tr-h').hidden = $('#tracks').hidden = !on;
-  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<button class="chip on" data-i="${i}" title="Couper / remettre">${esc(l)}</button><input type="range" min="0" max="1" step="0.05" value="1" data-i="${i}" aria-label="Volume ${esc(l)}"><output>100 %</output>` : '').join('') : '';
+  E.tw = null;
+  $('#tracks').hidden = $('#tl-split').hidden = !on;
+  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<span class="trk"><button class="chip on" data-i="${i}" title="Couper / remettre">${esc(l)}</button><input type="range" min="0" max="1" step="0.05" value="1" data-i="${i}" aria-label="Volume ${esc(l)}"><output>100 %</output></span>` : '').join('') : '';
+  for (const c of $('#tracks').querySelectorAll('.chip')) c.style.setProperty('--c', trColor(+c.dataset.i));
+  setSplit();
+  drawWave();
   if (!on) return;
   const gen = E.gen;
+  // Formes d'onde par piste (longues à calculer sur une session : en fond, gardées en cache).
+  E.peaksP.then(() => gen === E.gen && call('track_waves', { path: m.path })).then(w => {
+    if (gen !== E.gen || E.m !== m || !w) return;
+    E.tw = w;
+    drawWave();
+  });
   call('audio_tracks', { path: m.path }).then(list => {
     if (gen !== E.gen || E.m !== m || !list || list.length < 2) return;
     E.aud = list.slice(1).map((t, k) => {
@@ -601,6 +667,7 @@ function setVol(i, v) {
   r.nextElementSibling.textContent = `${Math.round(v * 100)} %`;
   r.previousElementSibling.classList.toggle('on', v > 0);
   if (E.aud[i - 1]) E.aud[i - 1].volume = V.volume * v;
+  drawWave();
 }
 $('#tracks').addEventListener('input', e => setVol(+e.target.dataset.i, +e.target.value));
 $('#tracks').addEventListener('click', e => {
