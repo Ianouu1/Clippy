@@ -1183,4 +1183,14 @@ for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', (
   await loadMedia();
   listen('media-changed', loadMediaSoon);
   listen('status', e => applyStatus(e.payload));
+  // « Ouvrir » sur le bandeau « Clip prêt » : le clip s'ouvre dans l'éditeur.
+  const openAsked = async () => {
+    const p = await call('take_open');
+    if (!p) return;
+    await loadMedia();
+    const m = S.clips.find(x => x.path === p);
+    if (m) { S.list = 'clips'; openEditor(m); }
+  };
+  listen('open-clip', openAsked);
+  openAsked();
 })();

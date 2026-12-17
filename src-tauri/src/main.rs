@@ -76,6 +76,28 @@ async fn share_discord(sh: Sh<'_>, path: PathBuf) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || media::share_discord(&cfg, &path)).await.map_err(|e| e.to_string())?
 }
 
+/// Retour affiché par les boutons du bandeau « Clip prêt ».
+#[tauri::command]
+fn overlay_note(app: AppHandle, kind: String, title: String, sub: String) {
+    overlay::note(&app, &kind, &title, &sub);
+}
+
+/// Clip à ouvrir dans l'éditeur, demandé depuis le bandeau (la fenêtre le prend au chargement ou sur « open-clip »).
+static OPEN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+fn open_clip(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
+    *OPEN.lock().unwrap() = Some(owned(&sh, &path)?);
+    open_window(&app);
+    let _ = app.emit_to("main", "open-clip", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn take_open() -> Option<PathBuf> {
+    OPEN.lock().unwrap().take()
+}
+
 #[tauri::command]
 fn dismiss_pause(sh: Sh) -> Status {
     recorder::dismiss_pause(&sh)
@@ -387,7 +409,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, list_sources, record_source, source_thumb, export_clip, delete_media, restore_media, purge_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, list_sources, record_source, source_thumb, export_clip, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

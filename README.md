@@ -27,7 +27,9 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   plus une piste par appli qui se met à jouer du son (Chrome, Spotify…, 4 au plus). À l'export, on garde
   celles qu'on veut et on règle le volume de chacune.
 - **Bandeau en jeu** (5 s, en haut à droite, invisible dans la vidéo) au début et à la fin d'un enregistrement,
-  d'un clip ou d'un repère. Sons de confirmation désactivables.
+  d'un clip ou d'un repère. Sons de confirmation désactivables. Quand un clip instantané est écrit, le bandeau
+  « Clip prêt » reste 8 s avec **Ouvrir** (dans l'éditeur), **Copier pour Discord** et **Supprimer** (vers Supprimés
+  récemment) ; pendant ces 8 s il prend les clics de la souris à son emplacement.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,
   les sessions interrompues (crash, PC éteint) sont réparées ; si ffmpeg meurt en pleine partie, une nouvelle
   session repart toute seule.

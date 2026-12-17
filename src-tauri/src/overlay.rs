@@ -1,7 +1,9 @@
 //! Bandeau en jeu : 5 s au début et à la fin d'un enregistrement, 2 s pour un repère ou un clip.
 //! Il ne prend jamais le focus (le jeu reste au premier plan), laisse passer la souris
 //! et est exclu de la capture d'écran : il n'apparaît pas dans les vidéos.
+//! Seule exception : « Clip prêt » (8 s) prend la souris pour ses boutons Ouvrir / Discord / Supprimer.
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use windows::Win32::Foundation::{HWND, RECT};
@@ -14,6 +16,8 @@ const W: f64 = 320.0;
 const H: f64 = 60.0;
 const AWAY: i32 = -32000;
 static SHOWN: AtomicU32 = AtomicU32::new(0);
+/// Écran du dernier bandeau, pour les retours des boutons de « Clip prêt ».
+static MON: Mutex<RECT> = Mutex::new(RECT { left: 0, top: 0, right: 0, bottom: 0 });
 
 fn hwnd(app: &AppHandle) -> Option<(HWND, f64)> {
     let w = app.get_webview_window("overlay")?;
@@ -52,20 +56,57 @@ pub fn create(app: &AppHandle) {
     }
 }
 
+/// Souris prise par le bandeau (boutons) ou laissée au jeu.
+fn clickable(app: &AppHandle, h: HWND, on: bool) {
+    if let Some(w) = app.get_webview_window("overlay") {
+        let _ = w.set_ignore_cursor_events(!on);
+    }
+    unsafe {
+        // Tauri réécrit les styles étendus à chaque changement : on remet « jamais activée », et l'exclusion de la capture.
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
+        if on && !(cfg!(debug_assertions) && std::env::var_os("CLIPPY_OVERLAY_CAPTURE").is_some()) {
+            let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+        }
+    }
+}
+
 /// Affiche `title` / `sub` en haut à droite de l'écran `mon`. `kind` : rec, end, mk ou clip (pastille).
 pub fn show(app: &AppHandle, mon: RECT, kind: &str, title: &str, sub: &str) {
+    display(app, mon, kind, title, sub, "");
+}
+
+/// Clip instantané écrit : bandeau cliquable avec Ouvrir, Copier pour Discord, Supprimer.
+pub fn clip_ready(app: &AppHandle, mon: RECT, path: &std::path::Path) {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    display(app, mon, "ready", "Clip prêt", &name, &path.to_string_lossy());
+}
+
+/// Retour d'un bouton de « Clip prêt », sur le même écran.
+pub fn note(app: &AppHandle, kind: &str, title: &str, sub: &str) {
+    let mon = *MON.lock().unwrap();
+    display(app, mon, kind, title, sub, "");
+}
+
+fn display(app: &AppHandle, mon: RECT, kind: &str, title: &str, sub: &str, path: &str) {
     let Some((h, scale)) = hwnd(app) else { return };
-    let _ = app.emit_to("overlay", "overlay", (kind, title, sub));
-    let secs = if matches!(kind, "rec" | "end") { 5 } else { 2 };
+    *MON.lock().unwrap() = mon;
+    let _ = app.emit_to("overlay", "overlay", (kind, title, sub, path));
+    let ready = kind == "ready";
+    clickable(app, h, ready);
+    let secs = match kind { "rec" | "end" => 5, "ready" => 8, _ => 2 };
     let id = SHOWN.fetch_add(1, Ordering::Relaxed) + 1;
     let (w, m) = ((W * scale) as i32, (20.0 * scale) as i32);
     unsafe {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.right - w - m, mon.top + m, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
-    let h = h.0 as isize;
+    let (h, app) = (h.0 as isize, app.clone());
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(secs));
         if SHOWN.load(Ordering::Relaxed) == id {
+            if ready {
+                clickable(&app, HWND(h as *mut _), false);
+            }
             unsafe {
                 let _ = SetWindowPos(HWND(h as *mut _), Some(HWND_TOPMOST), AWAY, AWAY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
             }

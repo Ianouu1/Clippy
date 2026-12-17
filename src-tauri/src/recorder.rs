@@ -299,8 +299,8 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
         let idx = ranges.len() - 1;
         drop(ranges);
         let (app, cfg, path, game) = (app.clone(), cfg.clone(), rec.path.clone(), rec.game.clone());
-        let (ranges, ended) = (rec.ranges.clone(), rec.ended.clone());
-        std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended));
+        let (ranges, ended, mon) = (rec.ranges.clone(), rec.ended.clone(), rec.fg.monitor);
+        std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended, mon));
     }
     if cfg.sounds {
         win::play(win::Sound::Mark);
@@ -611,13 +611,14 @@ fn ring_segments(ring: &Path) -> Vec<(PathBuf, f64, f64)> {
 }
 
 /// Découpe un clip dans le tampon circulaire dès que sa fin est écrite. Sinon il sera coupé en fin de session.
-fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool) {
+#[allow(clippy::too_many_arguments)]
+fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool, mon: windows::Win32::Foundation::RECT) {
     let (start, end) = {
         let r = &ranges.lock().unwrap()[idx];
         (r.start, r.end)
     };
     let ring = ring_dir(session);
-    let mut ok = false;
+    let mut out = None;
     while !ended.load(Ordering::Relaxed) {
         let segs = ring_segments(&ring);
         if segs.iter().any(|s| s.2 >= end) {
@@ -626,15 +627,18 @@ fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, range
             if used.first().is_some_and(|s| s.1 <= start + 0.5) {
                 let parts: Vec<_> = used.iter().map(|(f, s, e)| (f.clone(), (start - s).max(0.0), end.min(*e) - s)).collect();
                 let name = format!("{game} clip {}", win::local_stamp());
-                ok = media::export(cfg, &parts, None, "copy", &name, None, game).is_ok();
+                out = media::export(cfg, &parts, None, "copy", &name, None, game).ok();
             }
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    ranges.lock().unwrap()[idx].state = if ok { State::Done } else { State::Pending };
-    if ok {
+    ranges.lock().unwrap()[idx].state = if out.is_some() { State::Done } else { State::Pending };
+    if let Some(p) = out {
         let _ = app.emit("media-changed", ());
+        if cfg.overlay {
+            crate::overlay::clip_ready(app, mon, &p);
+        }
     }
 }
 

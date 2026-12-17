@@ -9,4 +9,12 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
 .pill.end .dot { border-radius: 2px; background: #a8a6a2; }
 .pill.mk .dot { border-radius: 0; width: 0; height: 0; background: none; border: 6px solid transparent; border-top: 9px solid #f0b429; border-bottom: 0; }
-.pill.clip .dot { background: #ecebe8; }
+.pill.clip .dot, .pill.ready .dot { background: #ecebe8; }
+.txt { flex: 1; min-width: 0; }
+.acts { display: none; gap: 4px; }
+.pill.ready { padding-right: 10px; }
+.pill.ready .acts { display: flex; }
+.pill.ready span#s { max-width: 140px; }
+.acts button { width: 30px; height: 30px; border: 0; border-radius: 4px; background: #2a2c30; color: #ecebe8; cursor: pointer; font: 14px "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+.acts button:hover { background: #3a3c41; }
+.acts button[data-act=delete]:hover { background: #e5484d; }
