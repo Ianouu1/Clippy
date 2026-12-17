@@ -812,6 +812,9 @@ tl.addEventListener('pointerdown', e => {
   const whole = E.inT <= 0 && E.outT >= E.dur;
   E.drag = e.target.dataset.h || (e.target.id === 'tl-range' && !whole ? 'move' : 'seek');
   tl.setPointerCapture(e.pointerId);
+  // Comme Medal : pause pendant qu'on fait glisser la tête, reprise au lâcher.
+  E.resume = E.drag === 'seek' && !V.paused;
+  if (E.resume) V.pause();
   if (E.drag === 'move') {
     const r = tl.getBoundingClientRect();
     E.grab = { x: e.clientX, off: (e.clientX - r.left) / r.width * E.dur - E.inT, moved: false };
@@ -823,7 +826,9 @@ tl.addEventListener('pointermove', e => { if (E.drag) tlMove(e); });
 for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, e => {
   // Simple clic dans la sélection (sans glisser) : déplace la tête de lecture, comme ailleurs sur la frise.
   if (ev === 'pointerup' && E.drag === 'move' && !E.grab.moved) { E.drag = 'seek'; tlMove(e); }
+  if (E.resume) V.play().catch(() => {});
   E.drag = null;
+  E.resume = false;
 });
 
 document.addEventListener('keydown', e => {
