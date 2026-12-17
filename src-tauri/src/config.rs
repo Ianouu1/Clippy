@@ -77,6 +77,22 @@ impl Default for Config {
     }
 }
 
+/// ffmpeg du PATH, sinon des dossiers d'installation courants (winget, scoop, choco, à côté de Clippy) :
+/// le PATH vu par Clippy peut dater d'avant l'installation de ffmpeg.
+pub fn find_ffmpeg() -> String {
+    let env = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_default());
+    let mut dirs: Vec<PathBuf> = std::env::var("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    dirs.extend([
+        env("LOCALAPPDATA").join(r"Microsoft\WinGet\Links"),
+        env("USERPROFILE").join(r"scoop\shims"),
+        env("ProgramData").join(r"chocolatey\bin"),
+        env("ProgramFiles").join(r"ffmpeg\bin"),
+        PathBuf::from(r"C:\ffmpeg\bin"),
+    ]);
+    dirs.extend(std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)));
+    dirs.into_iter().map(|d| d.join("ffmpeg.exe")).find(|f| f.is_file()).map_or("ffmpeg".into(), |f| f.to_string_lossy().into_owned())
+}
+
 pub fn data_dir() -> PathBuf {
     let d = PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("Clippy");
     let _ = std::fs::create_dir_all(&d);
@@ -93,6 +109,9 @@ impl Config {
     }
 
     pub fn normalized(mut self) -> Config {
+        if self.ffmpeg == "ffmpeg" {
+            self.ffmpeg = find_ffmpeg();
+        }
         self.clip_before = self.clip_before.clamp(1.0, 600.0);
         self.clip_after = self.clip_after.clamp(0.0, 120.0);
         self.clip_preroll = self.clip_preroll.clamp(0.0, 120.0);

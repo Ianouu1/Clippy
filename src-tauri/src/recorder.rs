@@ -335,7 +335,7 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
                             rec.overlay(app, &cfg, true);
                             *sh.rec.lock().unwrap() = Some(rec);
                         })
-                        .map_err(|e| format!("Démarrage impossible : {e}"))
+                        .map_err(start_error)
                 }
                 None => Err("Aucun jeu trouvé : lance ton jeu, puis réessaie (ou utilise le raccourci en jeu).".into()),
             };
@@ -384,7 +384,10 @@ pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> 
         let (app, sh) = (app.clone(), sh.clone());
         std::thread::spawn(move || finish(&app, &sh, old));
     }
-    let rec = start(&cfg, &fg, None, kind == "window").map_err(|e| format!("Démarrage impossible : {e}"))?;
+    if kind == "window" {
+        win::restore(fg.hwnd);
+    }
+    let rec = start(&cfg, &fg, None, kind == "window").map_err(start_error)?;
     rec.overlay(app, &cfg, true);
     *sh.rec.lock().unwrap() = Some(rec);
     if cfg.sounds {
@@ -394,6 +397,14 @@ pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> 
     let _ = app.emit("status", st.clone());
     let _ = app.emit("media-changed", ());
     Ok(st)
+}
+
+fn start_error(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        "ffmpeg introuvable : installe-le (winget install Gyan.FFmpeg) ou indique son chemin dans Réglages > Système.".into()
+    } else {
+        format!("Démarrage impossible : {e}")
+    }
 }
 
 /// Encodeurs vidéo essayés dans l'ordre ; le premier qui marche avec la source est gardé (une seule fois par source).
@@ -422,11 +433,11 @@ fn encoder_candidates(cfg: &Config) -> Vec<Vec<String>> {
         // shortcut: débit fixe pour AMF (pas testé sur une carte AMD), à passer en qualité constante si quelqu'un en a une.
         own(&["-c:v", "av1_amf", "-usage", "lowlatency", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", "10M", "-maxrate", "20M"]),
         // Puce Intel (portables, la plupart des PC Intel) : VP9 sans copie, le jeu garde toute la carte graphique.
-        own(&["-filter:v", QSV, "-c:v", "vp9_qsv", "-low_power", "1", "-global_quality", &q]),
+        own(&["-filter:v", QSV, "-c:v", "vp9_qsv", "-low_power", "1", "-global_quality:v", &q]),
         // Cartes sans AV1 (GTX 10/16, RTX 20/30, RX 5000/6000) : H.264 matériel, en .mkv (le .webm ne l'accepte pas).
         own(&["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", &qh, "-b:v", "0", "-maxrate", "30M", "-bufsize", "60M"]),
         own(&["-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", "15M", "-maxrate", "30M"]),
-        own(&["-filter:v", QSV, "-c:v", "h264_qsv", "-global_quality", &qh]),
+        own(&["-filter:v", QSV, "-c:v", "h264_qsv", "-global_quality:v", &qh]),
         // Écran sur une carte, encodeur sur l'autre : copie de l'image par la mémoire.
         enc("hwdownload,format=bgra"),
         own(&["-filter:v", "hwdownload,format=bgra", "-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", &qh, "-b:v", "0", "-maxrate", "30M"]),
@@ -514,7 +525,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     let mut cmd = Command::new(&cfg.ffmpeg);
     cmd.current_dir(&dir)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", &src])
-        .args(["-thread_queue_size", "1024", "-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CHANNELS.to_string(), "-i", "pipe:0"]);
+        .args(["-f", "f32le", "-ar", &audio::RATE.to_string(), "-ac", &audio::CHANNELS.to_string(), "-i", "pipe:0"]);
     let split = (0..audio::SLOTS)
         .map(|t| format!("[s{t}]pan=stereo|c0=c{}|c1=c{}[a{t}]", t * 2, t * 2 + 1))
         .collect::<Vec<_>>()

@@ -329,19 +329,38 @@ $('#rec-btn').addEventListener('click', async e => {
   if (st) applyStatus(st);
 });
 
-/* Choix de la source : un écran parmi tous, ou n'importe quelle fenêtre ouverte. */
+/* Choix de la source : un écran parmi tous, ou n'importe quelle fenêtre ouverte, avec un aperçu en direct. */
+let thumbTimer = 0;
+async function refreshThumbs() {
+  const d = $('#src-dlg');
+  for (const img of d.querySelectorAll('img[data-kind]')) {
+    if (!d.open) return;
+    try {
+      const buf = await invoke('source_thumb', { kind: img.dataset.kind, id: Number(img.dataset.id) });
+      const old = img.src;
+      img.src = URL.createObjectURL(new Blob([buf], { type: 'image/bmp' }));
+      if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+    } catch { /* fenêtre fermée entre-temps : on garde la dernière image */ }
+  }
+  if (d.open) thumbTimer = setTimeout(refreshThumbs, 1000);
+}
+
 $('#src-btn').addEventListener('click', async () => {
   const r = await call('list_sources');
   if (!r) return;
   const [screens, wins] = r;
-  const d = $('#src-dlg');
-  const item = (kind, id, name, info) => `<button class="btn" value="" data-kind="${kind}" data-id="${id}"><b>${esc(name)}</b><span>${esc(info)}</span></button>`;
-  $('#src-screens').innerHTML = screens.map(s => item('screen', s.idx, `Écran ${s.idx + 1}${s.primary ? ' (principal)' : ''}`, `${s.w} × ${s.h}`)).join('');
-  $('#src-windows').innerHTML = wins.map(w => item('window', w.hwnd, w.title, w.exe)).join('') || '<p class="m">Aucune fenêtre ouverte.</p>';
-  d.showModal();
+  const card = (kind, id, name, info, min) => `<button class="src-card" value="" data-kind="${kind}" data-id="${id}">
+    <span class="src-img">${min ? '<em>Réduite, elle s\'ouvrira au clic</em>' : `<img alt="" data-kind="${kind}" data-id="${id}">`}</span>
+    <b title="${esc(name)}">${esc(name)}</b><span class="m">${esc(info)}</span></button>`;
+  $('#src-screens').innerHTML = screens.map(s => card('screen', s.idx, `Écran ${s.idx + 1}${s.primary ? ' (principal)' : ''}`, `${s.w} × ${s.h}`)).join('');
+  $('#src-windows').innerHTML = wins.map(w => card('window', w.hwnd, w.title, w.exe, w.minimized)).join('') || '<p class="m">Aucune fenêtre ouverte.</p>';
+  $('#src-dlg').showModal();
+  clearTimeout(thumbTimer);
+  refreshThumbs();
 });
+$('#src-dlg').addEventListener('close', () => clearTimeout(thumbTimer));
 $('#src-dlg').addEventListener('click', async e => {
-  const b = e.target.closest('[data-kind]');
+  const b = e.target.closest('button[data-kind]');
   if (!b) return;
   $('#src-dlg').close();
   const st = await call('record_source', { kind: b.dataset.kind, id: Number(b.dataset.id) });

@@ -53,6 +53,16 @@ fn list_sources() -> (Vec<win::Screen>, Vec<win::Window>) {
     (win::screens(), win::windows())
 }
 
+/// Aperçu en direct d'une source (BMP brut, rafraîchi par l'interface chaque seconde).
+#[tauri::command]
+async fn source_thumb(kind: String, id: i64) -> Result<tauri::ipc::Response, String> {
+    let shot = match kind.as_str() {
+        "screen" => win::screens().into_iter().find(|s| s.idx as i64 == id).and_then(|s| win::thumbnail(0, s.rect, 320)),
+        _ => win::thumbnail(id as isize, Default::default(), 320),
+    };
+    shot.map(tauri::ipc::Response::new).ok_or_else(|| "Aperçu indisponible".into())
+}
+
 #[tauri::command]
 fn record_source(app: AppHandle, sh: Sh, kind: String, id: i64) -> Result<Status, String> {
     recorder::record_source(&app, &sh, &kind, id)
@@ -246,7 +256,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, list_sources, record_source, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform
+            list_media, status, toggle_recording, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform
         ])
         .setup(move |app| {
             let h = app.handle().clone();

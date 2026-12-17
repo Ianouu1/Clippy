@@ -178,9 +178,22 @@ pub struct Window {
     pub hwnd: isize,
     pub title: String,
     pub exe: String,
+    pub minimized: bool,
 }
 
-/// Fenêtres qu'on verrait dans Alt+Tab (visibles, non réduites, ni outils ni cachées par Windows), sauf Clippy.
+/// Une fenêtre réduite n'envoie aucune image : on la rouvre avant de l'enregistrer.
+pub fn restore(hwnd: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_RESTORE};
+    unsafe {
+        let h = HWND(hwnd as *mut _);
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+    }
+}
+
+/// Fenêtres qu'on verrait dans Alt+Tab (visibles, réduites comprises, ni outils ni cachées par Windows), sauf Clippy.
 pub fn windows() -> Vec<Window> {
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -199,16 +212,83 @@ pub fn windows() -> Vec<Window> {
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
             let tool = GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
-            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindow(h, GW_OWNER).is_ok() || tool || cloaked != 0 {
+            if !IsWindowVisible(h).as_bool() || GetWindow(h, GW_OWNER).is_ok() || tool || cloaked != 0 {
                 return None;
             }
             let mut buf = [0u16; 256];
             let n = GetWindowTextW(h, &mut buf) as usize;
             let title = String::from_utf16_lossy(&buf[..n]);
             let f = describe(h)?;
-            (!title.trim().is_empty()).then(|| Window { hwnd: f.hwnd, title, exe: f.exe })
+            (!title.trim().is_empty()).then(|| Window { hwnd: f.hwnd, title, exe: f.exe, minimized: IsIconic(h).as_bool() })
         })
         .collect()
+}
+
+/// Aperçu BMP 24 bits, `w` pixels de large : d'une fenêtre (`hwnd` ≠ 0, même cachée derrière une autre)
+/// ou d'une zone de l'écran (`area`). Assez léger pour être rafraîchi chaque seconde.
+pub fn thumbnail(hwnd: isize, area: RECT, w: i32) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+    unsafe {
+        let win = HWND(hwnd as *mut _);
+        let mut src = area;
+        if hwnd != 0 {
+            GetWindowRect(win, &mut src).ok()?;
+        }
+        let (sw, sh) = (src.right - src.left, src.bottom - src.top);
+        if sw <= 0 || sh <= 0 {
+            return None;
+        }
+        let h = (w * sh / sw).max(1);
+        let screen = GetDC(None);
+        let small = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(small, bmp.into());
+        SetStretchBltMode(small, HALFTONE);
+        let ok = if hwnd != 0 {
+            let full = CreateCompatibleDC(Some(screen));
+            let fb = CreateCompatibleBitmap(screen, sw, sh);
+            let prev = SelectObject(full, fb.into());
+            // PW_RENDERFULLCONTENT (2) : marche aussi pour les fenêtres DirectX et Chromium.
+            let ok = PrintWindow(win, full, PRINT_WINDOW_FLAGS(2)).as_bool()
+                && StretchBlt(small, 0, 0, w, h, Some(full), 0, 0, sw, sh, SRCCOPY).as_bool();
+            SelectObject(full, prev);
+            let _ = DeleteObject(fb.into());
+            let _ = DeleteDC(full);
+            ok
+        } else {
+            StretchBlt(small, 0, 0, w, h, Some(screen), src.left, src.top, sw, sh, SRCCOPY).as_bool()
+        };
+        SelectObject(small, old);
+        let stride = ((w * 3 + 3) & !3) as usize;
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: h, biPlanes: 1, biBitCount: 24, ..Default::default() },
+            ..Default::default()
+        };
+        let mut px = vec![0u8; stride * h as usize];
+        let got = ok && GetDIBits(small, bmp, 0, h as u32, Some(px.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS) == h;
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(small);
+        ReleaseDC(None, screen);
+        got.then(|| bmp_file(w, h, px))
+    }
+}
+
+/// Fichier BMP : en-tête (14 octets) + BITMAPINFOHEADER (40 octets) + pixels BGR de bas en haut.
+fn bmp_file(w: i32, h: i32, px: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(54 + px.len());
+    out.extend(b"BM");
+    out.extend(((54 + px.len()) as u32).to_le_bytes());
+    out.extend([0u8; 4]);
+    out.extend(54u32.to_le_bytes());
+    out.extend(40u32.to_le_bytes());
+    out.extend(w.to_le_bytes());
+    out.extend(h.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(24u16.to_le_bytes());
+    out.extend([0u8; 24]);
+    out.extend(px);
+    out
 }
 
 pub fn beep(ok: bool) {
@@ -292,6 +372,17 @@ mod tests {
         assert!(parse_hotkey("Alt+").is_none());
         assert!(parse_hotkey("F25").is_none());
         assert_eq!(parse_hotkey("Alt+Num2").unwrap(), (MOD_NOREPEAT | MOD_ALT, 0x62));
+    }
+
+    #[test]
+    fn thumbnails() {
+        let s = &screens()[0];
+        let b = thumbnail(0, s.rect, 320).expect("aperçu de l'écran");
+        assert_eq!(&b[..2], b"BM");
+        assert_eq!(u32::from_le_bytes(b[2..6].try_into().unwrap()) as usize, b.len());
+        assert_eq!(i32::from_le_bytes(b[18..22].try_into().unwrap()), 320);
+        let w = windows().into_iter().find(|w| !w.minimized).expect("une fenêtre ouverte");
+        assert!(thumbnail(w.hwnd, RECT::default(), 320).is_some());
     }
 
     #[test]
