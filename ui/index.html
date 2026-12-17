@@ -48,7 +48,7 @@
     <section id="editor" class="view" hidden>
       <div class="ttl">
         <button class="btn flat icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>
-        <h1 id="ed-title"></h1><span class="m" id="ed-sub"></span>
+        <h1 id="ed-title" title="Double-clic pour renommer"></h1><button class="btn flat icon" id="ed-ren" title="Renommer (F2)"><i>&#xE70F;</i></button><span class="m" id="ed-sub"></span>
         <span class="grow"></span>
         <button class="btn" id="ed-fav"></button>
         <button class="btn flat icon" id="help" title="Raccourcis (H)">?</button>
@@ -60,7 +60,7 @@
           <div class="stage" id="stage">
             <video id="video" preload="metadata"></video>
             <div class="hud" id="hud">
-              <div class="hud-bar" id="hud-bar" title="Aller à ce moment"><div class="hud-fill" id="hud-fill"></div></div>
+              <div class="hud-bar" id="hud-bar" title="Aller à ce moment"><div class="hud-sel" id="hud-sel"></div><div class="hud-fill" id="hud-fill"></div></div>
               <div class="hud-row">
                 <span class="hud-l"><button class="hud-btn" id="hud-mute" title="Couper / remettre le son"><i>&#xE767;</i></button><span class="mono" id="hud-time"></span></span>
                 <span class="hud-c">
@@ -78,12 +78,11 @@
             </div>
           </div>
           <div class="ctl">
-            <button class="btn" data-skip="-10" title="J">−10 s</button>
-            <button class="btn" data-skip="-5" title="←">−5 s</button>
-            <button class="btn primary icon play" id="play" title="Lecture (Espace)"><i>&#xE768;</i></button>
-            <button class="btn" data-skip="5" title="→">+5 s</button>
-            <button class="btn" data-skip="10" title="L">+10 s</button>
-            <span class="mono" id="time">0:00.0 / 0:00.0</span>
+            <span class="m">Garder les</span>
+            <span class="seg quick" id="quick" title="Sélectionne les N secondes avant la tête de lecture, puis les rejoue en boucle">
+              <button data-q="15">15 s</button><button data-q="30">30 s</button><button data-q="60">1 min</button>
+            </span>
+            <button class="btn" id="loop-sel" title="Rejouer la sélection en boucle (R)">↻ Revoir la sélection</button>
             <span class="grow"></span>
             <button class="btn" id="set-in" title="Début de la sélection ici (I)">[ Début</button>
             <button class="btn" id="set-out" title="Fin de la sélection ici (O)">Fin ]</button>
@@ -212,6 +211,8 @@
       <dt>M</dt><dd>Poser un repère</dd>
       <dt>S</dt><dd>Capture d'écran PNG</dd>
       <dt>Entrée</dt><dd>Ajouter la sélection aux segments</dd>
+      <dt>F2</dt><dd>Renommer</dd>
+      <dt>R</dt><dd>Revoir la sélection en boucle</dd>
       <dt>F</dt><dd>Plein écran</dd>
       <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>

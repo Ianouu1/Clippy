@@ -196,7 +196,7 @@ function paneRow(m, i) {
   const l3 = mk ? plural(mk, 'repère') : ses ? 'aucun repère' : esc(m.game || '');
   return `<div class="s${E.m?.path === m.path ? ' on' : ''}${m.recording ? ' live' : ''}" data-open="${i}">
 <div class="im">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : ''}</div>
-<div><div class="t"><span>${esc(ses ? m.game || m.name : m.name)}</span>${m.favorite ? '<span class="star">&#xE735;</span>' : ''}<span class="sz">${fmtSize(m.size)}</span></div>
+<div><div class="t"><span>${esc(ses && m.game && m.name.startsWith(m.game) ? m.game : m.name)}</span>${m.favorite ? '<span class="star">&#xE735;</span>' : ''}<span class="sz">${fmtSize(m.size)}</span></div>
 <div class="d">${l2}</div><div class="d">${l3}</div></div></div>`;
 }
 function renderSide() {
@@ -454,6 +454,44 @@ function closeEditor() {
 }
 
 $('#ed-back').addEventListener('click', () => show(S.list));
+
+/* Renommer depuis l'éditeur : la vidéo et ses pistes sont lâchées avant (Windows refuse de renommer un fichier ouvert). */
+function renameOpen() {
+  const m = E.m, h = $('#ed-title');
+  if (!m || m.recording || h.querySelector('input')) return;
+  const inp = document.createElement('input');
+  inp.value = m.name;
+  inp.spellcheck = false;
+  inp.className = 'ren';
+  h.replaceChildren(inp);
+  inp.focus();
+  inp.select();
+  let done = false;
+  const finish = async ok => {
+    if (done) return;
+    done = true;
+    const v = inp.value.trim();
+    h.textContent = m.name;
+    if (!ok || !v || v === m.name) return;
+    const t = V.currentTime;
+    closeEditor();
+    const to = await call('rename_media', { path: m.path, newName: v });
+    await loadMedia();
+    const n = [...S.sessions, ...S.clips].find(x => x.path === (to ?? m.path));
+    if (!n) return show(S.list);
+    if (to !== undefined) toast('Renommé');
+    openEditor(n);
+    V.addEventListener('loadedmetadata', () => seek(t), { once: true });
+  };
+  inp.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  inp.addEventListener('blur', () => finish(true));
+}
+$('#ed-ren').addEventListener('click', renameOpen);
+$('#ed-title').addEventListener('dblclick', renameOpen);
 const drawFav = () => { $('#ed-fav').textContent = E.m?.favorite ? '★ Favori' : '☆ Favori'; $('#ed-fav').classList.toggle('on', !!E.m?.favorite); };
 $('#ed-fav').addEventListener('click', async () => {
   const m = E.m;
@@ -532,24 +570,24 @@ V.addEventListener('play', () => eachA(a => a.play().catch(() => {})));
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => eachA(a => a.pause()));
 
 const loop = () => {
+  if (E.loopSel && (V.currentTime >= E.outT || V.currentTime < E.inT - 0.5)) V.currentTime = E.inT;
   drawHead();
   eachA(a => { if (!a.seeking && Math.abs(a.currentTime - V.currentTime) > 0.12) a.currentTime = V.currentTime; });
   E.raf = requestAnimationFrame(loop);
 };
-const playIcons = () => document.querySelectorAll('#play i, #hud-play i');
+const playIcons = () => document.querySelectorAll('#hud-play i');
 const togglePlay = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
 const seek = t => { V.currentTime = clamp(t, 0, E.dur); };
 V.addEventListener('play', () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); loop(); });
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); drawHead(); });
 V.addEventListener('seeked', () => { if (V.paused) drawHead(); });
 V.addEventListener('click', () => { if (!E.cropOn) togglePlay(); });
-$('#play').addEventListener('click', togglePlay);
 $('#hud-play').addEventListener('click', togglePlay);
 for (const b of document.querySelectorAll('[data-skip]')) b.addEventListener('click', () => seek(V.currentTime + +b.dataset.skip));
 $('#vol').addEventListener('input', e => { V.volume = +e.target.value; });
 $('#speed').addEventListener('change', e => { V.defaultPlaybackRate = V.playbackRate = +e.target.value; });
 
-const ph = $('#tl-ph'), timeEl = $('#time'), hudFill = $('#hud-fill'), hudTime = $('#hud-time');
+const ph = $('#tl-ph'), hudFill = $('#hud-fill'), hudTime = $('#hud-time');
 
 /* Barre de lecture par-dessus la vidéo : visible au survol, s'efface après 2 s sans bouger pendant la lecture. */
 let hudIdle = 0;
@@ -577,7 +615,6 @@ $('#hud-full').addEventListener('click', toggleFull);
 document.addEventListener('fullscreenchange', () => { $('#hud-full i').textContent = document.fullscreenElement ? '\uE73F' : '\uE740'; });
 function drawHead() {
   ph.style.left = pct(V.currentTime);
-  timeEl.textContent = `${fmtT(V.currentTime)} / ${fmtT(E.dur)}`;
   hudFill.style.width = pct(V.currentTime);
   hudTime.textContent = `${fmtDur(V.currentTime)} / ${fmtDur(E.dur)}`;
   // Current marker = last one at or before the playhead (jumps land 2 s before it).
@@ -600,7 +637,30 @@ function drawRange() {
   $('#in-t').textContent = fmtT(E.inT);
   $('#out-t').textContent = fmtT(E.outT);
   $('#sel-t').textContent = fmtT(E.outT - E.inT);
+  r.dataset.d = fmtDur(E.outT - E.inT);
+  const hs = $('#hud-sel');
+  hs.style.left = pct(E.inT);
+  hs.style.width = (E.dur ? (E.outT - E.inT) / E.dur * 100 : 0) + '%';
 }
+
+/* Revoir la sélection en boucle (aperçu avant de créer le clip, comme Medal). */
+function setLoop(on) {
+  E.loopSel = on;
+  $('#loop-sel').classList.toggle('on', on);
+  $('#loop-sel').textContent = on ? '■ Arrêter la boucle' : '↻ Revoir la sélection';
+  if (on) { V.currentTime = E.inT; V.play().catch(() => {}); }
+}
+$('#loop-sel').addEventListener('click', () => setLoop(!E.loopSel));
+/* Longueurs rapides : les N secondes avant la tête de lecture (les touches de clip de Medal font pareil). */
+$('#quick').addEventListener('click', e => {
+  const b = e.target.closest('[data-q]');
+  if (!b || !E.dur) return;
+  const t = V.currentTime > 1 ? V.currentTime : E.dur;
+  E.inT = Math.max(0, t - +b.dataset.q);
+  E.outT = Math.max(t, E.inT + 0.1);
+  drawRange();
+  setLoop(true);
+});
 
 function drawMarks() {
   const box = $('#tl-marks'), ms = marks(), n = markers().length, na = E.auto.length;
@@ -696,7 +756,7 @@ $('#seg-list').addEventListener('click', e => {
 function tlMove(e) {
   const r = tl.getBoundingClientRect();
   const t = clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur;
-  if (E.drag === 'seek') { V.currentTime = t; drawHead(); return; }
+  if (E.drag === 'seek') { setLoop(false); V.currentTime = t; drawHead(); return; }
   if (E.drag === 'in') E.inT = Math.min(t, E.outT - 0.1);
   else E.outT = Math.max(t, E.inT + 0.1);
   drawRange();
@@ -733,6 +793,8 @@ document.addEventListener('keydown', e => {
     case 'enter': document.activeElement?.blur(); addSeg(); break; // preventDefault below also cancels a focused button's click
     case 'h': $('#help-dlg').showModal(); break;
     case 'f': toggleFull(); break;
+    case 'r': setLoop(!E.loopSel); break;
+    case 'f2': renameOpen(); break;
     default: return;
   }
   e.preventDefault();
