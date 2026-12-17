@@ -66,9 +66,9 @@
                 <span class="hud-l"><span class="hud-vol"><button class="hud-btn" id="hud-mute" title="Couper / remettre le son"><i>&#xE767;</i></button><input type="range" id="vol" min="0" max="1" step="0.05" value="1" aria-label="Volume"></span><span class="mono" id="hud-time"></span></span>
                 <span class="hud-c">
                   <button class="hud-btn" data-skip="-10" title="−10 s (J)"><i>&#xE892;</i></button>
-                  <button class="hud-btn" data-skip="-5" title="−5 s (←)"><i>&#xED3C;</i></button>
+                  <button class="hud-btn" data-skip="-5" title="−5 s"><i>&#xED3C;</i></button>
                   <button class="hud-btn big" id="hud-play" title="Lecture (Espace)"><i>&#xE768;</i></button>
-                  <button class="hud-btn" data-skip="5" title="+5 s (→)"><i>&#xED3D;</i></button>
+                  <button class="hud-btn" data-skip="5" title="+5 s"><i>&#xED3D;</i></button>
                   <button class="hud-btn" data-skip="10" title="+10 s (L)"><i>&#xE893;</i></button>
                 </span>
                 <span class="hud-r"><select id="speed" title="Vitesse"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select><button class="hud-btn" id="hud-full" title="Plein écran (F)"><i>&#xE740;</i></button></span>
@@ -87,6 +87,7 @@
             <span class="grow"></span>
             <button class="btn" id="set-in" title="Début de la sélection ici (I)">[ Début</button>
             <button class="btn" id="set-out" title="Fin de la sélection ici (O)">Fin ]</button>
+            <button class="btn" id="sel-reset" title="Toute la vidéo" hidden>Réinitialiser</button>
             <button class="btn" id="mk-add" title="Poser un repère ici (M)">+ Repère</button>
             <button class="btn" id="snap" title="Image PNG sans perte, dans le dossier Captures (S)">Capture</button>
           </div>
@@ -130,8 +131,9 @@
           <button class="btn icon" id="mk-prev" title="Repère précédent (P)">◀</button>
           <span id="mk-n"></span>
           <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
+          <button class="btn icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
         </div>
-        <div class="tl-scroll" id="tl-scroll" title="Molette : zoom · Maj+molette : défiler">
+        <div class="tl-scroll" id="tl-scroll" title="Ctrl+molette : zoom · molette : défiler">
           <div class="tl" id="tl">
             <div class="tl-track"></div>
             <canvas class="tl-wave" id="tl-wave"></canvas>
@@ -204,8 +206,8 @@
     <dl class="keys-list">
       <dt>Espace / K</dt><dd>Lecture / pause</dd>
       <dt>J / L</dt><dd>−10 s / +10 s</dd>
-      <dt>← / →</dt><dd>−5 s / +5 s</dd>
-      <dt>, / .</dt><dd>Image précédente / suivante</dd>
+      <dt>← / →</dt><dd>−1 s / +1 s</dd>
+      <dt>Maj+← / → ou , / .</dt><dd>Image précédente / suivante</dd>
       <dt>I / O</dt><dd>Début / fin de la sélection</dd>
       <dt>P / N</dt><dd>Repère précédent / suivant</dd>
       <dt>M</dt><dd>Poser un repère</dd>
@@ -214,6 +216,8 @@
       <dt>F2</dt><dd>Renommer</dd>
       <dt>R</dt><dd>Revoir la sélection en boucle</dd>
       <dt>F</dt><dd>Plein écran</dd>
+      <dt>Ctrl+Z / Ctrl+Y</dt><dd>Annuler / refaire</dd>
+      <dt>Ctrl+molette</dt><dd>Zoom sur la frise (Ctrl+0 : tout voir)</dd>
       <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>
     <div class="row-end"><button class="btn">Fermer</button></div>

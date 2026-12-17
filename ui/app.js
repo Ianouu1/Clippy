@@ -403,6 +403,7 @@ function openEditor(m) {
   E.auto = [];
   E.peaks = null;
   setZoom(1, 0);
+  Object.assign(H, { past: [], future: [], cur: null });
   $('#ed-title').textContent = m.name;
   $('#ed-sub').textContent = `${m.game || '—'} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}`;
   drawFav();
@@ -426,6 +427,7 @@ function loadWave(m) {
     if (!w || gen !== E.gen || E.m !== m) return;
     E.peaks = w.peaks;
     E.auto = w.auto;
+    H.cur = snapState(); // repères auto chargés : point de départ, pas une action à annuler
     drawWave();
     drawMarks();
     drawHead();
@@ -638,6 +640,7 @@ function drawHead() {
 }
 
 function drawRange() {
+  $('#sel-reset').hidden = E.inT <= 0 && E.outT >= E.dur;
   const r = $('#tl-range');
   r.style.left = pct(E.inT);
   r.style.width = (E.dur ? (E.outT - E.inT) / E.dur * 100 : 0) + '%';
@@ -710,6 +713,7 @@ async function setMarkers(ms, auto = null) {
   m.markers = ms;
   if (auto) E.auto = auto;
   if (E.m === m) { drawMarks(); drawHead(); }
+  remember();
 }
 function addMarker() {
   const t = Math.round(V.currentTime * 10) / 10;
@@ -763,7 +767,7 @@ $('#seg-list').addEventListener('click', e => {
 });
 
 /* Zoom de la frise : la frise s'élargit dans une zone qui défile, toutes les positions restent en %.
-   Molette = zoom autour du curseur, Maj+molette (ou glissé horizontal du pavé tactile) = défiler. */
+   Comme Medal : Ctrl+molette = zoom autour du curseur, molette = défiler. */
 const tlScroll = $('#tl-scroll');
 let tlZoom = 1;
 function setZoom(z, x) {
@@ -773,11 +777,13 @@ function setZoom(z, x) {
   tlZoom = clamp(z, 1, max);
   tl.style.width = tlZoom * 100 + '%';
   tlScroll.scrollLeft = at * tl.offsetWidth - x;
+  $('#tl-fit').hidden = tlZoom <= 1;
 }
+$('#tl-fit').addEventListener('click', () => setZoom(1, 0));
 tlScroll.addEventListener('wheel', e => {
-  if (!E.dur) return;
+  if (!E.dur || (!e.ctrlKey && tlZoom <= 1)) return; // pas zoomé : la molette fait défiler la page
   e.preventDefault();
-  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { tlScroll.scrollLeft += e.deltaX || e.deltaY; return; }
+  if (!e.ctrlKey) { tlScroll.scrollLeft += e.deltaX || e.deltaY; return; }
   setZoom(tlZoom * Math.exp(-e.deltaY / 300), e.clientX - tlScroll.getBoundingClientRect().left);
 }, { passive: false });
 // Zoomé : la frise suit la tête de lecture quand elle sort de la zone visible.
@@ -831,14 +837,48 @@ for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, e => {
   E.resume = false;
 });
 
+$('#sel-reset').addEventListener('click', () => { E.inT = 0; E.outT = E.dur; E.segs = []; setLoop(false); drawRange(); drawSegs(); });
+
+/* Annuler / refaire (Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z) : instantané de la sélection, des segments et des repères
+   pris après chaque action (clic, glissé, touche), sans toucher à chaque endroit qui les modifie. */
+const H = { past: [], future: [], cur: null };
+const snapState = () => JSON.stringify({ i: E.inT, o: E.outT, s: E.segs, m: markers(), a: E.auto });
+function remember() {
+  if (!E.m || E.drag) return;
+  const s = snapState();
+  if (s === H.cur) return;
+  if (H.cur !== null) H.past.push(H.cur);
+  if (H.past.length > 200) H.past.shift();
+  H.cur = s;
+  H.future = [];
+}
+function undo(redo) {
+  const from = redo ? H.future : H.past, to = redo ? H.past : H.future;
+  if (!from.length) return;
+  to.push(H.cur);
+  const s = from.pop(), o = JSON.parse(s);
+  H.cur = s;
+  E.inT = o.i; E.outT = o.o; E.segs = o.s;
+  drawRange(); drawSegs();
+  if (JSON.stringify(markers()) !== JSON.stringify(o.m) || JSON.stringify(E.auto) !== JSON.stringify(o.a)) setMarkers(o.m, o.a);
+}
+for (const ev of ['pointerup', 'keyup', 'click']) document.addEventListener(ev, () => { if (S.view === 'editor') setTimeout(remember); }, true);
+document.addEventListener('keydown', e => {
+  if (S.view !== 'editor' || !E.m || !e.ctrlKey || e.target.matches('input[type=text], input:not([type]), textarea')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' || k === 'y') { e.preventDefault(); undo(k === 'y' || e.shiftKey); }
+  else if (k === '0') { e.preventDefault(); setZoom(1, 0); }
+});
+
 document.addEventListener('keydown', e => {
   if (S.view !== 'editor' || !E.m || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;
   if (e.target.matches('input[type=text], input:not([type]), textarea, select')) return;
   const t = V.currentTime, step = 1 / 60;
   switch (e.key.toLowerCase()) {
     case ' ': case 'k': document.activeElement?.blur(); togglePlay(); break;
-    case 'arrowleft': seek(t - 5); break;
-    case 'arrowright': seek(t + 5); break;
+    // Comme Medal : flèches = 1 s, Maj+flèches = 1 image.
+    case 'arrowleft': if (e.shiftKey) V.pause(); seek(t - (e.shiftKey ? step : 1)); break;
+    case 'arrowright': if (e.shiftKey) V.pause(); seek(t + (e.shiftKey ? step : 1)); break;
     case 'j': seek(t - 10); break;
     case 'l': seek(t + 10); break;
     case ',': V.pause(); seek(t - step); break;
