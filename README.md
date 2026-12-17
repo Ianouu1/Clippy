@@ -51,12 +51,15 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 - **Export** : Rapide (sans réencodage), Compatible (H.264), Léger (AV1), **Discord** (H.264 sous 10 Mo,
   copié dans le presse-papiers : Ctrl+V dans Discord, sans ajouter de clip à la liste ; aussi en un clic sur
   n'importe quel clip, qui est envoyé tel quel s'il passe déjà) et **GIF** (copié aussi).
-- **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (les plus vieilles d'abord) ; clips envoyés
-  à la corbeille après N jours (désactivé par défaut). Les favoris ne sont jamais touchés.
+- **Supprimés récemment** (volet des clips, sous Disque) : ce qu'on supprime dans Clippy y reste 30 jours
+  (dossier `Supprimés`, pas la corbeille Windows), avec Restaurer et Supprimer définitivement (confirmé).
+- **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (d'abord les sessions de Supprimés récemment,
+  puis les plus vieilles) ; clips envoyés dans Supprimés récemment après N jours (désactivé par défaut).
+  Les favoris ne sont jamais touchés.
 - Réglages enregistrés à chaque changement. Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
   zone de notification.
 
-Vidéos : `%USERPROFILE%\Videos\Clippy\{Sessions,Clips,Captures}`. Réglages : `%APPDATA%\Clippy\config.json`.
+Vidéos : `%USERPROFILE%\Videos\Clippy\{Sessions,Clips,Captures,Supprimés}`. Réglages : `%APPDATA%\Clippy\config.json`.
 
 ## Prérequis
 

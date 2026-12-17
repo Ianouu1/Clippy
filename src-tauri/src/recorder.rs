@@ -81,7 +81,7 @@ impl Rec {
         let tracks = self.tracks.lock().unwrap().clone();
         // Clips instantanés : leurs passages comptent comme clippés (ceux encore en attente sont coupés en fin de session).
         let clipped = self.ranges.lock().unwrap().iter().map(|r| (r.start, r.end)).collect();
-        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped, auto: None });
+        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped, auto: None, deleted: 0 });
     }
 }
 

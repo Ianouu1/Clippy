@@ -23,11 +23,13 @@ pub struct Meta {
     pub clipped: Vec<(f64, f64)>,
     /// Repères automatiques (pics de son), calculés à la première ouverture dans l'éditeur.
     pub auto: Option<Vec<f64>>,
+    /// Date de mise dans « Supprimés récemment » (secondes Unix), 0 = pas supprimé.
+    pub deleted: u64,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], auto: None }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], auto: None, deleted: 0 }
     }
 }
 
@@ -47,6 +49,7 @@ pub struct Media {
     recording: bool,
     /// Repères qu'aucun clip ne couvre.
     unclipped: usize,
+    deleted: u64,
 }
 
 #[derive(Deserialize, Clone)]
@@ -564,6 +567,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 game: meta.game,
                 tracks: meta.tracks,
                 favorite: meta.favorite,
+                deleted: meta.deleted,
                 recording: recording == Some(path.as_path()),
                 path,
             })
@@ -577,6 +581,60 @@ pub fn list(cfg: &Config, recording: Option<&Path>) -> (Vec<Media>, Vec<Media>) 
     (list_dir(&cfg.sessions_dir(), recording), list_dir(&cfg.clips_dir(), recording))
 }
 
+/// « Supprimés récemment » : sessions et clips mêlés, le dernier supprimé en premier.
+pub fn list_trash(cfg: &Config) -> Vec<Media> {
+    let mut v = list_dir(&cfg.trash_dir().join("Sessions"), None);
+    v.extend(list_dir(&cfg.trash_dir().join("Clips"), None));
+    v.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+    v
+}
+
+/// Durée de vie dans « Supprimés récemment ».
+pub const TRASH_DAYS: u32 = 30;
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Déplace la vidéo et ses fichiers annexes dans `dir`, sans écraser (« nom (2) »).
+fn move_to(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("webm");
+    let mut to = dir.join(format!("{stem}.{ext}"));
+    for i in 2.. {
+        if !to.exists() {
+            break;
+        }
+        to = dir.join(format!("{stem} ({i}).{ext}"));
+    }
+    std::fs::rename(path, &to).map_err(|e| e.to_string())?;
+    for e in side_exts() {
+        let _ = std::fs::rename(side(path, &e), side(&to, &e));
+    }
+    Ok(to)
+}
+
+/// Met une session ou un clip dans « Supprimés récemment » (même sous-dossier que d'origine).
+pub fn trash(cfg: &Config, path: &Path) -> Result<PathBuf, String> {
+    let kind = if path.starts_with(cfg.sessions_dir()) { "Sessions" } else { "Clips" };
+    let to = move_to(path, &cfg.trash_dir().join(kind))?;
+    let mut m = read_meta(&to);
+    m.deleted = now();
+    write_meta(&to, &m);
+    Ok(to)
+}
+
+/// Remet un élément de « Supprimés récemment » à sa place.
+pub fn restore(cfg: &Config, path: &Path) -> Result<PathBuf, String> {
+    let dir = if path.parent() == Some(cfg.trash_dir().join("Sessions").as_path()) { cfg.sessions_dir() } else { cfg.clips_dir() };
+    let to = move_to(path, &dir)?;
+    let mut m = read_meta(&to);
+    m.deleted = 0;
+    write_meta(&to, &m);
+    Ok(to)
+}
+
 /// Plus vieux que `days` jours (0 = jamais) ?
 fn expired(modified: u64, now: u64, days: u32) -> bool {
     days > 0 && now.saturating_sub(modified) >= days as u64 * 86_400
@@ -585,73 +643,60 @@ fn expired(modified: u64, now: u64, days: u32) -> bool {
 /// Nettoyage automatique (démarrage, fin de session) : sessions puis clips trop vieux, puis quota.
 /// Les favoris et l'enregistrement en cours ne sont jamais touchés. Renvoie le nombre de fichiers supprimés.
 pub fn cleanup(cfg: &Config, keep: Option<&Path>) -> usize {
-    let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = now();
     let mut n = 0;
-    // Sessions : effacement définitif (comme le quota). Clips : corbeille, on peut encore les récupérer.
-    for (dir, days, to_bin) in [(cfg.sessions_dir(), cfg.session_max_days, false), (cfg.clips_dir(), cfg.clip_max_days, true)] {
+    // Sessions : effacement définitif (comme le quota). Clips : « Supprimés récemment », on peut encore les récupérer.
+    for (dir, days, to_trash) in [(cfg.sessions_dir(), cfg.session_max_days, false), (cfg.clips_dir(), cfg.clip_max_days, true)] {
         for m in list_dir(&dir, keep) {
             if !m.favorite && !m.recording && keep != Some(m.path.as_path()) && expired(m.modified, now, days) {
-                remove(&m.path, to_bin);
+                if to_trash {
+                    let _ = trash(cfg, &m.path);
+                } else {
+                    remove(&m.path);
+                }
                 n += 1;
             }
+        }
+    }
+    // Supprimés depuis plus de 30 jours : effacés pour de bon (sans date connue : gardés).
+    for m in list_trash(cfg) {
+        if m.deleted > 0 && expired(m.deleted, now, TRASH_DAYS) {
+            remove(&m.path);
+            n += 1;
         }
     }
     n + enforce_quota(cfg, keep)
 }
 
-/// Supprime les sessions les plus anciennes au-delà de la limite (hors favoris). Les clips ne sont jamais touchés.
+/// Au-delà de la limite, efface d'abord les sessions de « Supprimés récemment » (les plus anciennement supprimées),
+/// puis les sessions les plus anciennes (hors favoris). Les clips ne sont jamais touchés.
 fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
     let mut sessions = list_dir(&cfg.sessions_dir(), keep);
+    let mut trashed = list_dir(&cfg.trash_dir().join("Sessions"), None);
+    trashed.sort_by(|a, b| b.deleted.cmp(&a.deleted)); // pop() = la plus anciennement supprimée
     let limit = (cfg.max_storage_gb * 1e9) as u64;
-    let mut total: u64 = sessions.iter().map(|m| m.size).sum();
+    let mut total: u64 = sessions.iter().chain(&trashed).map(|m| m.size).sum();
     let mut n = 0;
     while total > limit {
-        let Some(old) = sessions.pop() else { break };
-        if old.recording || old.favorite || keep == Some(old.path.as_path()) {
+        let Some(old) = trashed.pop().or_else(|| sessions.pop()) else { break };
+        if old.recording || (old.favorite && old.deleted == 0) || keep == Some(old.path.as_path()) {
             continue;
         }
         total -= old.size;
-        remove(&old.path, false);
+        remove(&old.path);
         n += 1;
     }
     n
 }
 
-/// `to_bin` : corbeille (suppression manuelle) ; sinon effacement définitif (quota).
-pub fn remove(path: &Path, to_bin: bool) {
-    let mut sides = vec![side(path, "json"), side(path, "jpg"), side(path, "wave"), side(path, "wave2")];
-    sides.extend((0..8).map(|i| side(path, &format!("a{i}.webm"))));
-    if to_bin {
-        recycle(path);
-    } else {
-        let _ = std::fs::remove_file(path);
-    }
-    sides.iter().for_each(|s| drop(std::fs::remove_file(s)));
+fn side_exts() -> impl Iterator<Item = String> {
+    ["json", "jpg", "wave", "wave2"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm")))
 }
 
-fn recycle(path: &Path) {
-    use windows::core::PCWSTR;
-    use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
-    let mut from: Vec<u16> = path.as_os_str().encode_wide_vec();
-    from.extend([0, 0]);
-    let mut op = SHFILEOPSTRUCTW {
-        wFunc: FO_DELETE,
-        pFrom: PCWSTR(from.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
-        ..Default::default()
-    };
-    unsafe {
-        let _ = SHFileOperationW(&mut op);
-    }
-}
-
-trait WideVec {
-    fn encode_wide_vec(&self) -> Vec<u16>;
-}
-impl WideVec for std::ffi::OsStr {
-    fn encode_wide_vec(&self) -> Vec<u16> {
-        std::os::windows::ffi::OsStrExt::encode_wide(self).collect()
-    }
+/// Effacement définitif de la vidéo et de ses fichiers annexes.
+pub fn remove(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    side_exts().for_each(|e| drop(std::fs::remove_file(side(path, &e))));
 }
 
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
@@ -665,7 +710,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
         return Err("Un fichier porte déjà ce nom".into());
     }
     std::fs::rename(path, &to).map_err(|e| e.to_string())?;
-    for s in ["json", "jpg", "wave2"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm"))) {
+    for s in side_exts() {
         let _ = std::fs::rename(side(path, &s), side(&to, &s));
     }
     Ok(to)
@@ -701,6 +746,31 @@ mod tests {
         assert!(expired(10 * d, 24 * d, 14));
         assert!(!expired(30 * d, 20 * d, 14)); // date dans le futur
     }
+}
+
+/// Corbeille : suppression, restauration, puis effacement après 30 jours.
+#[cfg(test)]
+#[test]
+fn trash_roundtrip() {
+    let dir = std::env::temp_dir().join(format!("clippy-trash-{}", std::process::id()));
+    let cfg = Config { videos_dir: dir.to_string_lossy().into(), session_max_days: 0, ..Default::default() };
+    let clip = cfg.clips_dir().join("a.webm");
+    std::fs::write(&clip, b"x").unwrap();
+    std::fs::write(side(&clip, "jpg"), b"j").unwrap();
+    let t = trash(&cfg, &clip).unwrap();
+    assert!(!clip.exists() && t.exists() && side(&t, "jpg").exists());
+    assert_eq!(list_trash(&cfg).len(), 1);
+    std::fs::write(&clip, b"y").unwrap(); // même nom revenu entre-temps : pas d'écrasement
+    let back = restore(&cfg, &t).unwrap();
+    assert_eq!(back.file_name().unwrap(), "a (2).webm");
+    assert_eq!(read_meta(&back).deleted, 0);
+    let t = trash(&cfg, &back).unwrap();
+    let mut m = read_meta(&t);
+    m.deleted = now() - 31 * 86_400;
+    write_meta(&t, &m);
+    cleanup(&cfg, None);
+    assert!(!t.exists() && list_trash(&cfg).is_empty() && clip.exists());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Essai sur une vraie session : CLIPPY_TEST_DIR contient Sessions/s.webm (cargo test -- --ignored).

@@ -112,7 +112,7 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 
 /* Vignettes */
 .card { position: relative; cursor: pointer; min-width: 0; content-visibility: auto; contain-intrinsic-size: 210px 170px; }
-.card.live { cursor: default; }
+.card.live, .card.gone { cursor: default; }
 .thumb { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 3px; overflow: hidden; display: grid; place-items: center; }
 .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .thumb .ph { font-size: 22px; color: var(--line2); }

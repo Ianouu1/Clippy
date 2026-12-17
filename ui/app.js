@@ -3,7 +3,7 @@ const { invoke, convertFileSrc } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = s => document.querySelector(s);
 
-const S = { sessions: [], clips: [], list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1, game: null, favOnly: false };
+const S = { sessions: [], clips: [], trash: [], list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1, game: null, favOnly: false };
 
 /* ---------- helpers ---------- */
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -50,7 +50,7 @@ function ask(text, ok = 'Supprimer') {
 async function confirmDelete(list) {
   const k = list.length, size = list.reduce((a, m) => a + m.size, 0);
   const what = k === 1 ? `« ${list[0].name} »` : `${k} éléments (${fmtSize(size)})`;
-  if (!await ask(`Supprimer ${what} ? ${k === 1 ? 'Il ira' : 'Ils iront'} dans la corbeille.`)) return false;
+  if (!await ask(`Supprimer ${what} ? ${k === 1 ? 'Il ira' : 'Ils iront'} dans Supprimés récemment pendant 30 jours.`)) return false;
   const n = list.reduce((a, m) => a + (m.unclipped || 0), 0);
   if (!n) return true;
   const ses = list.filter(m => m.unclipped).length;
@@ -67,7 +67,9 @@ function show(view) {
   $('#list').hidden = !isList;
   $('#editor').hidden = view !== 'editor';
   $('#settings').hidden = view !== 'settings';
-  const navOn = view === 'editor' ? S.list : view;
+  $('#trash').hidden = view !== 'trash';
+  if (view === 'trash') renderTrash();
+  const navOn = view === 'editor' ? S.list : view === 'trash' ? 'clips' : view;
   for (const b of document.querySelectorAll('.nav')) b.classList.toggle('on', b.dataset.view === navOn);
   if (isList) renderList();
   if (view === 'settings') openSettings();
@@ -175,13 +177,46 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape' && (S.sel.size || S.selMode)) { clearSel(); drawSelBar(); }
 });
 
+/* ---------- Supprimés récemment : 30 jours avant l'effacement définitif ---------- */
+const trashGrid = $('#trash-grid');
+const daysLeft = m => Math.max(0, Math.ceil((m.deleted + 30 * 86400 - Date.now() / 1000) / 86400));
+function renderTrash() {
+  const items = S.trash;
+  $('#trash-info').textContent = `${items.length} · ${fmtSize(items.reduce((a, m) => a + m.size, 0))}`;
+  $('#trash-empty').disabled = !items.length;
+  trashGrid.innerHTML = items.map((m, i) => `<article class="card gone" data-i="${i}">
+<div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
+<span class="badge dur">${m.duration ? fmtDur(m.duration) : ''}</span></div>
+<div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
+<div class="sub"><b>${/[\\/]Sessions[\\/][^\\/]*$/.test(m.path) ? 'Session' : 'Clip'}</b>${m.deleted ? `encore ${daysLeft(m)} j` : ''} · ${fmtSize(m.size)}</div></div>
+<div class="acts"><button data-act="restore" title="Restaurer">&#xE777;</button><button data-act="delete" title="Supprimer définitivement">&#xE74D;</button></div>
+</article>`).join('') || '<div class="empty">Aucun élément supprimé.</div>';
+}
+trashGrid.addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, m = S.trash[e.target.closest('.card')?.dataset.i];
+  if (!m || !act) return;
+  if (act === 'restore') { if (await call('restore_media', { path: m.path }) !== undefined) { toast('Restauré'); loadMedia(); } return; }
+  if (!await ask(`Supprimer définitivement « ${m.name} » (${fmtSize(m.size)}) ? Le fichier sera effacé du disque : c'est irréversible.`, 'Supprimer définitivement')) return;
+  if (await call('purge_media', { path: m.path }) !== undefined) { toast('Supprimé définitivement'); loadMedia(); }
+});
+$('#trash-empty').addEventListener('click', async () => {
+  const list = S.trash, k = list.length;
+  if (!k || !await ask(`Supprimer définitivement ${k} élément${k > 1 ? 's' : ''} (${fmtSize(list.reduce((a, m) => a + m.size, 0))}) ? ${k > 1 ? 'Ils seront effacés' : 'Il sera effacé'} du disque : c'est irréversible.`, 'Supprimer définitivement')) return;
+  let ok = 0;
+  for (const m of list) if (await call('purge_media', { path: m.path }) !== undefined) ok++;
+  toast(`${ok} supprimé${ok > 1 ? 's' : ''} définitivement`);
+  loadMedia();
+});
+
 let mediaTimer = 0;
 async function loadMedia() {
   const r = await call('list_media');
   if (!r) return;
   S.sessions = r.sessions || [];
   S.clips = r.clips || [];
+  S.trash = r.trash || [];
   if (S.view === 'clips' || S.view === 'sessions') renderList();
+  if (S.view === 'trash') renderTrash();
   renderSide();
 }
 
@@ -205,15 +240,16 @@ function renderSide() {
   let h = '';
   if (v === 'settings') {
     h = '<h3>Réglages</h3>' + [...F.querySelectorAll('fieldset')].map(x => f(`data-sec="${x.id}"`, x.querySelector('legend').textContent)).join('');
-  } else if (v === 'clips') {
+  } else if (v === 'clips' || v === 'trash') {
     const games = new Map();
     for (const m of S.clips) games.set(m.game || '—', (games.get(m.game || '—') || 0) + 1);
     const size = l => l.reduce((a, m) => a + m.size, 0);
-    h = '<h3>Jeux</h3>' + f('data-filter=""', 'Tous', S.clips.length, !S.game && !S.favOnly)
+    h = '<h3>Jeux</h3>' + f('data-filter=""', 'Tous', S.clips.length, v === 'clips' && !S.game && !S.favOnly)
       + [...games].sort((a, b) => b[1] - a[1]).map(([g, n]) => f(`data-filter="g:${esc(g)}"`, g, n, S.game === g)).join('')
       + f('data-filter="fav"', '★ Favoris', S.clips.filter(m => m.favorite).length, S.favOnly)
       + '<h3>Disque</h3>' + f('', 'Clips', fmtSize(size(S.clips))) + f('', 'Sessions', fmtSize(size(S.sessions)))
-      + (S.cfg ? f('', 'Limite', `${S.cfg.maxStorageGb} Go`) : '');
+      + (S.cfg ? f('', 'Limite', `${S.cfg.maxStorageGb} Go`) : '')
+      + f('data-trash="1"', 'Supprimés récemment', S.trash.length ? fmtSize(size(S.trash)) : '', v === 'trash');
   } else {
     const items = S[S.list];
     h = f('data-all="1"', S.list === 'sessions' ? 'Toutes les sessions' : 'Tous les clips', items.length, v !== 'editor');
@@ -227,13 +263,14 @@ function renderSide() {
   pane.innerHTML = h;
 }
 pane.addEventListener('click', e => {
-  const t = e.target.closest('[data-open], [data-filter], [data-sec], [data-all]');
+  const t = e.target.closest('[data-open], [data-filter], [data-sec], [data-all], [data-trash]');
   if (!t) return;
   if (t.dataset.open != null) {
     const m = S[S.list][t.dataset.open];
     if (!m || m.recording) return;
     openEditor(m);
   } else if (t.dataset.all) show(S.list);
+  else if (t.dataset.trash) show('trash');
   else if (t.dataset.sec) document.getElementById(t.dataset.sec).scrollIntoView({ block: 'start' });
   else {
     const k = t.dataset.filter;

@@ -15,12 +15,16 @@ const sessions = [
   mk('vodka 2026-12-15 20-15', 'vodka', 80000, 13380, 15.8e9, 't40.jpg', { favorite: true, markers: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => i * 1300) }),
   mk('vodka 2026-12-15 14-02', 'vodka', 110000, 2280, 2.7e9, 't50.jpg'),
 ];
+const trash = [
+  { ...mk('Clip raté', 'vodka', 5000, 12, 18e6, 't30.jpg'), path: 'C:/v/Supprimés/Clips/Clip raté.mp4', deleted: now - 3 * 86400 },
+  { ...mk('vodka 2026-12-01 20-00', 'vodka', 1400000, 5200, 6.1e9, 't40.jpg'), path: 'C:/v/Supprimés/Sessions/vodka 2026-12-01 20-00.mp4', deleted: now - 26 * 86400 },
+];
 const MODE = location.hash.slice(1);
 window.__TAURI__ = {
   core: {
     convertFileSrc: p => p,
     invoke: async (cmd) => ({
-      list_media: { clips, sessions },
+      list_media: { clips, sessions, trash },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
       get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
@@ -50,3 +54,5 @@ if (MODE0 === 'confirm') later(() => { go('sessions'); later(() => document.getE
 if (MODE0 === 'confirm2') later(() => { go('sessions'); later(() => { document.getElementById('ed-del').click(); later(() => document.querySelector('#modal [value=ok]').click(), 100); }); });
 if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
 if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });
+if (MODE0 === 'trash') later(() => document.querySelector('[data-trash]').click());
+if (MODE0 === 'purge') later(() => { document.querySelector('[data-trash]').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });

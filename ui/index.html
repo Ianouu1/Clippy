@@ -46,6 +46,11 @@
       <div class="grid" id="grid"></div>
     </section>
 
+    <section id="trash" class="view" hidden>
+      <div class="ttl"><h1>Supprimés récemment</h1><span class="m" id="trash-info"></span><span class="grow"></span><button class="btn danger" id="trash-empty">Tout supprimer</button></div>
+      <div class="grid" id="trash-grid"></div>
+    </section>
+
     <section id="editor" class="view" hidden>
       <div class="ttl">
         <button class="btn flat icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>
@@ -179,7 +184,7 @@
           <label class="r"><span>Dossier</span><input name="videosDir" spellcheck="false"></label>
           <label class="r"><span>Supprimer les sessions après</span><span class="unit"><input type="number" name="sessionMaxDays" min="0" step="1" title="0 = jamais. Les favoris sont gardés."> jours</span></label>
           <label class="r"><span>Limite des sessions</span><span class="unit"><input type="number" name="maxStorageGb" min="1" step="1" title="Au-delà, les plus anciennes sont supprimées, sauf les favoris"> Go</span></label>
-          <label class="r"><span>Supprimer les clips après</span><span class="unit"><input type="number" name="clipMaxDays" min="0" step="1" title="0 = jamais. Ils vont à la corbeille. Les favoris sont gardés."> jours</span></label>
+          <label class="r"><span>Supprimer les clips après</span><span class="unit"><input type="number" name="clipMaxDays" min="0" step="1" title="0 = jamais. Ils vont dans Supprimés récemment (30 jours). Les favoris sont gardés."> jours</span></label>
         </fieldset>
         <fieldset id="s-sys"><legend>Système</legend>
           <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>

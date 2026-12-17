@@ -35,12 +35,14 @@ fn owned(sh: &Shared, path: &Path) -> Result<PathBuf, String> {
 struct MediaLists {
     sessions: Vec<media::Media>,
     clips: Vec<media::Media>,
+    trash: Vec<media::Media>,
 }
 
 #[tauri::command]
 fn list_media(sh: Sh) -> MediaLists {
-    let (sessions, clips) = media::list(&sh.cfg(), sh.recording_path().as_deref());
-    MediaLists { sessions, clips }
+    let cfg = sh.cfg();
+    let (sessions, clips) = media::list(&cfg, sh.recording_path().as_deref());
+    MediaLists { sessions, clips, trash: media::list_trash(&cfg) }
 }
 
 #[tauri::command]
@@ -167,7 +169,30 @@ async fn waveform(sh: Sh<'_>, path: PathBuf) -> Result<Wave, String> {
 
 #[tauri::command]
 fn delete_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
-    media::remove(&owned(&sh, &path)?, true);
+    media::trash(&sh.cfg(), &owned(&sh, &path)?)?;
+    let _ = app.emit("media-changed", ());
+    Ok(())
+}
+
+/// Chemin d'un élément de « Supprimés récemment » (refuse tout le reste).
+fn trashed(sh: &Shared, path: &Path) -> Result<PathBuf, String> {
+    let p = owned(sh, path)?;
+    if !p.starts_with(sh.cfg().trash_dir()) {
+        return Err("Pas dans Supprimés récemment".into());
+    }
+    Ok(p)
+}
+
+#[tauri::command]
+fn restore_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<PathBuf, String> {
+    let to = media::restore(&sh.cfg(), &trashed(&sh, &path)?)?;
+    let _ = app.emit("media-changed", ());
+    Ok(to)
+}
+
+#[tauri::command]
+fn purge_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
+    media::remove(&trashed(&sh, &path)?);
     let _ = app.emit("media-changed", ());
     Ok(())
 }
@@ -362,7 +387,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, list_sources, record_source, source_thumb, export_clip, delete_media, restore_media, purge_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

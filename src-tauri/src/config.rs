@@ -146,6 +146,11 @@ impl Config {
         let _ = std::fs::create_dir_all(&d);
         d
     }
+
+    /// Corbeille de Clippy (« Supprimés récemment ») : Supprimés\Sessions et Supprimés\Clips.
+    pub fn trash_dir(&self) -> PathBuf {
+        PathBuf::from(&self.videos_dir).join("Supprimés")
+    }
 }
 
 /// Correspondance insensible à la casse, avec un `*` optionnel en début ou fin.
