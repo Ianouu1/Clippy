@@ -235,6 +235,26 @@ fn open_window(app: &AppHandle) {
         .build();
 }
 
+#[tauri::command]
+fn update(app: AppHandle, sh: Sh) -> Result<(), String> {
+    if sh.recording_path().is_some() {
+        return Err("Arrête l'enregistrement avant de mettre à jour".into());
+    }
+    // shortcut: chemin du dépôt figé à la compilation, à revoir si Clippy tourne un jour sur un autre PC
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../outils/maj.ps1");
+    if !script.exists() {
+        return Err(format!("Script introuvable : {}", script.display()));
+    }
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(script)
+        .creation_flags(0x10) // CREATE_NEW_CONSOLE : fenêtre visible pendant la compilation
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    quit(&app);
+    Ok(())
+}
+
 fn quit(app: &AppHandle) {
     let sh = app.state::<Arc<Shared>>().inner().clone();
     if let Some(rec) = sh.rec.lock().unwrap().take() {
@@ -256,7 +276,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform
+            list_media, status, toggle_recording, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

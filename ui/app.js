@@ -997,6 +997,7 @@ async function saveCfg() {
   toast('Réglage enregistré');
 }
 F.addEventListener('submit', e => e.preventDefault());
+$('#update').addEventListener('click', () => call('update'));
 F.addEventListener('change', e => { if (!e.target.classList.contains('hk')) saveCfg(); });
 
 // Hotkey capture: focus the field, press a combo.
