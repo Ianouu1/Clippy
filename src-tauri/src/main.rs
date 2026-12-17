@@ -299,14 +299,14 @@ fn outdated() -> Option<String> {
     (src > built || behind).then(|| format!("{src:?} {}", git(&["rev-parse", "@{u}"]).unwrap_or_default()))
 }
 
-/// Toutes les 15 min, se met à jour si le code a changé, mais seulement au repos :
+/// Toutes les 2 min, se met à jour si le code a changé, mais seulement au repos :
 /// ni enregistrement, ni jeu en pause, ni fenêtre Clippy ouverte.
 fn auto_update(app: AppHandle) {
     let stamp = config::data_dir().join("maj-tentee.txt");
     let mut wait = 120;
     loop {
         std::thread::sleep(std::time::Duration::from_secs(wait));
-        wait = 900;
+        wait = 120;
         let sh = app.state::<Arc<Shared>>();
         let open = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
         if sh.recording_path().is_some() || sh.paused() || open {
@@ -340,7 +340,15 @@ fn main() {
     let hidden = std::env::args().any(|a| a == "--hidden");
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| open_window(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // `clippy.exe --update` (lancé par Claude après un changement) : mise à jour + relance tout de suite,
+            // refusée pendant un enregistrement (auto_update s'en chargera au repos).
+            if args.iter().any(|a| a == "--update") {
+                let _ = start_update(app, true);
+            } else {
+                open_window(app);
+            }
+        }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
             list_media, status, toggle_recording, list_sources, record_source, source_thumb, export_clip, delete_media, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
@@ -380,7 +388,10 @@ fn main() {
             if let Some(hwnd) = std::env::var("CLIPPY_TEST_HWND").ok().and_then(|v| v.parse().ok()) {
                 recorder::selftest_follow(h.clone(), shared.clone(), hwnd);
             }
-            if !hidden {
+            if std::env::args().any(|a| a == "--update") {
+                let hu = h.clone();
+                std::thread::spawn(move || drop(start_update(&hu, true)));
+            } else if !hidden {
                 open_window(&h);
             }
             Ok(())

@@ -72,8 +72,9 @@ powershell -ExecutionPolicy Bypass -File outils\maj.ps1
 Le script récupère GitHub (`git pull`), compile (`cargo tauri build`, ~2 à 4 min), copie `clippy.exe` et
 l'installeur dans `dist/` (hors git), installe sans question dans `%LOCALAPPDATA%\Clippy` et relance.
 C'est aussi ce que fait le bouton **Réglages → Système → Mettre à jour**, et Clippy le lance tout seul
-(toutes les 15 min) quand le code local ou GitHub est plus récent que lui, s'il est au repos : aucun
+(toutes les 2 min) quand le code local ou GitHub est plus récent que lui, s'il est au repos : aucun
 enregistrement, aucun jeu en pause, fenêtre fermée.
+`clippy.exe --update` demande la même chose au Clippy qui tourne, tout de suite (sauf pendant un enregistrement).
 
 Il faut Rust et `tauri-cli` (`cargo install tauri-cli`). L'installeur seul :
 `src-tauri/target/release/bundle/nsis/Clippy_0.1.0_x64-setup.exe`.
