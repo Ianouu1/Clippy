@@ -224,7 +224,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
                     *guard = Some(rec);
                     drop(guard);
                     if cfg.sounds {
-                        win::beep(true);
+                        win::play(win::Sound::Start);
                     }
                     let _ = app.emit("status", sh.status());
                     let _ = app.emit("media-changed", ());
@@ -251,7 +251,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     let mut guard = sh.rec.lock().unwrap();
     let Some(rec) = guard.as_mut() else {
         if cfg.sounds {
-            win::beep(false);
+            win::play(win::Sound::Error);
         }
         return;
     };
@@ -259,7 +259,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     let startstop = cfg.clip_mode == "startstop";
     if id == win::HOTKEY_CLIP_END && (!startstop || rec.open_clip.is_none()) {
         if cfg.sounds {
-            win::beep(false);
+            win::play(win::Sound::Error);
         }
         return;
     }
@@ -303,7 +303,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
         std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended));
     }
     if cfg.sounds {
-        win::beep(true);
+        win::play(win::Sound::Mark);
     }
 }
 
@@ -320,6 +320,7 @@ pub fn dismiss_pause(sh: &Shared) -> Status {
 
 pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
     let current = sh.rec.lock().unwrap().take();
+    let stopping = current.is_some();
     let mut res = Ok(());
     match current {
         Some(rec) => {
@@ -357,7 +358,11 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
         }
     }
     if sh.cfg().sounds {
-        win::beep(res.is_ok());
+        win::play(match (&res, stopping) {
+            (Err(_), _) => win::Sound::Error,
+            (Ok(_), true) => win::Sound::Stop,
+            (Ok(_), false) => win::Sound::Start,
+        });
     }
     let st = sh.status();
     let _ = app.emit("status", st.clone());
@@ -406,7 +411,7 @@ pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> 
     rec.overlay(app, &cfg, true);
     *sh.rec.lock().unwrap() = Some(rec);
     if cfg.sounds {
-        win::beep(true);
+        win::play(win::Sound::Start);
     }
     let st = sh.status();
     let _ = app.emit("status", st.clone());

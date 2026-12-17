@@ -411,7 +411,8 @@ pub fn set_markers(path: &Path, markers: Vec<f64>, auto: Option<Vec<f64>>) {
 /// Mis en cache : `.wave` (forme d'onde) et `auto` dans les métadonnées.
 pub fn waveform(cfg: &Config, path: &Path) -> Result<(Vec<u8>, Vec<f64>), String> {
     use std::io::Read;
-    let cache = side(path, "wave");
+    // « wave2 » : règle des repères auto changée le 17/12/2026, les anciens caches sont recalculés.
+    let cache = side(path, "wave2");
     let mut meta = read_meta(path);
     if let (Ok(peaks), Some(auto)) = (std::fs::read(&cache), meta.auto.clone()) {
         return Ok((peaks, auto));
@@ -465,8 +466,8 @@ pub fn waveform(cfg: &Config, path: &Path) -> Result<(Vec<u8>, Vec<f64>), String
     Ok((peaks, auto))
 }
 
-/// Pics de son nets (niveau sur 1 s au-dessus du 90e centile de la session + 6 dB),
-/// au plus un toutes les 45 s et un par tranche de 2 min. `db` : niveau par dixième de seconde.
+/// Pics de son nets (niveau sur 1 s au-dessus du 90e centile de la session + 10 dB),
+/// au plus un toutes les 45 s et un par tranche de 5 min. `db` : niveau par dixième de seconde.
 fn auto_markers(db: &[f32]) -> Vec<f64> {
     let n = db.len();
     let mut pre = vec![0.0f64; n + 1];
@@ -484,10 +485,10 @@ fn auto_markers(db: &[f32]) -> Vec<f64> {
         return vec![];
     }
     active.sort_by(|a, b| a.total_cmp(b));
-    let thr = (active[active.len() * 9 / 10] + 6.0).max(-30.0);
+    let thr = (active[active.len() * 9 / 10] + 10.0).max(-30.0);
     let mut cand: Vec<usize> = (0..n).filter(|&i| st[i] >= thr).collect();
     cand.sort_by(|&a, &b| st[b].total_cmp(&st[a]));
-    let max = n / 1200 + 1;
+    let max = n / 3000 + 1;
     let mut picked: Vec<usize> = vec![];
     for i in cand {
         if picked.len() >= max {
@@ -581,7 +582,7 @@ fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
 
 /// `to_bin` : corbeille (suppression manuelle) ; sinon effacement définitif (quota).
 pub fn remove(path: &Path, to_bin: bool) {
-    let mut sides = vec![side(path, "json"), side(path, "jpg"), side(path, "wave")];
+    let mut sides = vec![side(path, "json"), side(path, "jpg"), side(path, "wave"), side(path, "wave2")];
     sides.extend((0..8).map(|i| side(path, &format!("a{i}.webm"))));
     if to_bin {
         recycle(path);
@@ -627,7 +628,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
         return Err("Un fichier porte déjà ce nom".into());
     }
     std::fs::rename(path, &to).map_err(|e| e.to_string())?;
-    for s in ["json", "jpg", "wave"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm"))) {
+    for s in ["json", "jpg", "wave2"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm"))) {
         let _ = std::fs::rename(side(path, &s), side(&to, &s));
     }
     Ok(to)
@@ -674,7 +675,7 @@ fn real_exports() {
     let cfg = Config { videos_dir: dir.clone(), ..Default::default() };
     let s = PathBuf::from(&dir).join("Sessions").join("s.webm");
     let t = std::time::Instant::now();
-    let _ = std::fs::remove_file(side(&s, "wave"));
+    let _ = std::fs::remove_file(side(&s, "wave2"));
     let (peaks, auto) = waveform(&cfg, &s).unwrap();
     println!("wave {} valeurs, auto {auto:?}, {:?}", peaks.len(), t.elapsed());
     for (mode, tracks) in [("discord", None), ("gif", None), ("h264", Some(vec![(1, 1.0), (3, 0.25)]))] {
