@@ -110,6 +110,11 @@ impl Shared {
         Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), last: Mutex::new((None, None)), hotkey_thread: AtomicU32::new(0) })
     }
 
+    /// Un jeu a été arrêté à la main et tourne encore.
+    pub fn paused(&self) -> bool {
+        self.ignored.lock().unwrap().as_ref().is_some_and(|f| f.pid != std::process::id())
+    }
+
     pub fn cfg(&self) -> Config {
         self.cfg.lock().unwrap().clone()
     }

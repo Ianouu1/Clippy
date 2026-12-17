@@ -235,24 +235,91 @@ fn open_window(app: &AppHandle) {
         .build();
 }
 
-#[tauri::command]
-fn update(app: AppHandle, sh: Sh) -> Result<(), String> {
-    if sh.recording_path().is_some() {
+// shortcut: chemin du dépôt figé à la compilation, à revoir si Clippy tourne un jour sur un autre PC
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+/// Lance outils/maj.ps1 (pull GitHub, compilation, installation, relance) et quitte Clippy.
+fn start_update(app: &AppHandle, auto: bool) -> Result<(), String> {
+    if app.state::<Arc<Shared>>().recording_path().is_some() {
         return Err("Arrête l'enregistrement avant de mettre à jour".into());
     }
-    // shortcut: chemin du dépôt figé à la compilation, à revoir si Clippy tourne un jour sur un autre PC
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../outils/maj.ps1");
+    let script = repo().join("outils/maj.ps1");
     if !script.exists() {
         return Err(format!("Script introuvable : {}", script.display()));
     }
+    let style = if auto { "Minimized" } else { "Normal" };
     std::process::Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", style, "-File"])
         .arg(script)
         .creation_flags(0x10) // CREATE_NEW_CONSOLE : fenêtre visible pendant la compilation
         .spawn()
         .map_err(|e| e.to_string())?;
-    quit(&app);
+    quit(app);
     Ok(())
+}
+
+#[tauri::command]
+fn update(app: AppHandle) -> Result<(), String> {
+    start_update(&app, false)
+}
+
+fn newest(p: &Path) -> Option<std::time::SystemTime> {
+    let m = std::fs::metadata(p).ok()?;
+    if m.is_file() {
+        return m.modified().ok();
+    }
+    std::fs::read_dir(p).ok()?.flatten().filter_map(|e| newest(&e.path())).max()
+}
+
+/// Clé de la version à installer si le code est plus récent que ce Clippy
+/// (modifié ici, ou poussé sur GitHub depuis un autre PC), sinon None.
+fn outdated() -> Option<String> {
+    let r = repo();
+    let built = std::env::current_exe().ok()?.metadata().ok()?.modified().ok()?;
+    let src = ["src-tauri/src", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/installer-hooks.nsh", "ui"]
+        .iter()
+        .filter_map(|p| newest(&r.join(p)))
+        .max()?;
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&r)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .creation_flags(recorder::NO_WINDOW)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    git(&["fetch", "-q", "origin"]);
+    let behind = git(&["rev-list", "--count", "HEAD..@{u}"]).is_some_and(|n| n != "0");
+    (src > built || behind).then(|| format!("{src:?} {}", git(&["rev-parse", "@{u}"]).unwrap_or_default()))
+}
+
+/// Toutes les 15 min, se met à jour si le code a changé, mais seulement au repos :
+/// ni enregistrement, ni jeu en pause, ni fenêtre Clippy ouverte.
+fn auto_update(app: AppHandle) {
+    let stamp = config::data_dir().join("maj-tentee.txt");
+    let mut wait = 120;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(wait));
+        wait = 900;
+        let sh = app.state::<Arc<Shared>>();
+        let open = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
+        if sh.recording_path().is_some() || sh.paused() || open {
+            continue;
+        }
+        let Some(key) = outdated() else { continue };
+        // Une seule tentative par version : un échec de compilation ne relance pas en boucle.
+        if std::fs::read_to_string(&stamp).ok().as_deref() == Some(key.as_str()) {
+            continue;
+        }
+        let _ = std::fs::write(&stamp, &key);
+        let _ = start_update(&app, true);
+    }
 }
 
 fn quit(app: &AppHandle) {
@@ -303,6 +370,8 @@ fn main() {
             overlay::create(&h);
             recorder::warm_up(shared.cfg());
             recorder::spawn(h.clone(), shared.clone());
+            let hu = h.clone();
+            std::thread::spawn(move || auto_update(hu));
             #[cfg(debug_assertions)]
             if std::env::args().any(|a| a == "--selftest") {
                 recorder::selftest(h.clone(), shared.clone());

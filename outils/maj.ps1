@@ -1,4 +1,5 @@
-# Recompile Clippy depuis ce dépôt, l'installe et le relance. Lancé par le bouton « Mettre à jour » des Réglages.
+﻿# Récupère GitHub, recompile Clippy depuis ce dépôt, l'installe et le relance. Lancé par le bouton « Mettre à jour » des Réglages
+# ou tout seul par Clippy quand le code a changé (auto_update dans main.rs).
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $exe = "$env:LOCALAPPDATA\Clippy\clippy.exe"
@@ -6,6 +7,8 @@ $Host.UI.RawUI.WindowTitle = 'Mise à jour de Clippy'
 
 Wait-Process clippy -Timeout 30 -ErrorAction SilentlyContinue
 try {
+    git -C $repo pull --rebase --autostash
+    if ($LASTEXITCODE) { throw "Récupération depuis GitHub impossible (conflit ?) : à régler avec Claude." }
     Push-Location "$repo\src-tauri"
     cargo tauri build
     if ($LASTEXITCODE) { throw "La compilation a échoué (code $LASTEXITCODE)." }
