@@ -147,6 +147,27 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .pcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .stage { position: relative; aspect-ratio: 16 / 9; max-height: calc(100vh - 290px); width: 100%; background: #000; border-radius: 4px; overflow: hidden; }
 .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.stage:fullscreen { max-height: none; border-radius: 0; aspect-ratio: auto; }
+/* Barre de lecture au survol */
+.hud { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 12px 8px; background: linear-gradient(transparent, #000c); opacity: 0; transition: opacity .18s; }
+.stage:hover .hud, .hud:focus-within { opacity: 1; }
+.stage.idle:hover .hud { opacity: 0; }
+.stage.idle:hover { cursor: none; }
+.stage:has(.ov:not([hidden])) .hud { display: none; }
+.hud-bar { position: relative; height: 14px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+.hud-bar::before { content: ""; position: absolute; left: 0; right: 0; height: 3px; background: #ffffff40; border-radius: 2px; transition: height .12s; }
+.hud-fill { position: relative; height: 3px; background: var(--rec); border-radius: 2px; transition: height .12s; }
+.hud-fill::after { content: ""; position: absolute; right: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--rec); transform: scale(0); transition: transform .12s; }
+.hud-bar:hover::before, .hud-bar:hover .hud-fill { height: 5px; }
+.hud-bar:hover .hud-fill::after { transform: scale(1); }
+.hud-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-top: 4px; color: #fff; }
+.hud-l, .hud-c, .hud-r { display: flex; align-items: center; gap: 4px; }
+.hud-r { justify-content: flex-end; }
+.hud-l .mono { margin-left: 6px; color: #fffd; }
+.hud-btn { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
+.hud-btn:hover { background: #ffffff26; }
+.hud-btn.big { width: 40px; height: 40px; }
+.hud-btn.big i { font-size: 18px; }
 .ov { position: absolute; overflow: hidden; }
 .crop { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 100vmax rgba(0,0,0,.65); cursor: move; touch-action: none; }
 .crop span { position: absolute; width: 12px; height: 12px; background: #fff; border-radius: 2px; }

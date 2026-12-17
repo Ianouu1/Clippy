@@ -181,16 +181,48 @@ pub struct Window {
     pub minimized: bool,
 }
 
-/// Une fenêtre réduite n'envoie aucune image : on la rouvre avant de l'enregistrer.
-pub fn restore(hwnd: isize) {
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_RESTORE};
+/// Met la fenêtre choisie au premier plan (rouverte si réduite) : une fenêtre réduite n'envoie aucune image,
+/// et sous Windows 10 on filme l'écran à son emplacement, donc rien ne doit la cacher au démarrage.
+pub fn bring_front(hwnd: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE,
+    };
     unsafe {
         let h = HWND(hwnd as *mut _);
         if IsIconic(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
-            std::thread::sleep(std::time::Duration::from_millis(400));
         }
+        // Passage éclair en « toujours au-dessus » : Windows refuse souvent SetForegroundWindow seul.
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        let _ = SetForegroundWindow(h);
+        std::thread::sleep(std::time::Duration::from_millis(400));
     }
+}
+
+/// Windows 11 (build ≥ 22000) sait capturer une fenêtre sans le cadre jaune ; Windows 10 l'impose.
+pub fn window_capture_borderless() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 16];
+    let mut len = (buf.len() * 2) as u32;
+    let ok = unsafe {
+        RegGetValueW(HKEY_LOCAL_MACHINE, w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len))
+    }
+    .is_ok();
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(0);
+    ok && String::from_utf16_lossy(&buf[..n]).parse::<u32>().unwrap_or(0) >= 22000
+}
+
+/// Partie visible de la fenêtre (sans l'ombre invisible de Windows), relative à son écran, dimensions paires.
+pub fn window_area_on(hwnd: isize, monitor: RECT) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    let mut r = RECT::default();
+    unsafe { DwmGetWindowAttribute(HWND(hwnd as *mut _), DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32).ok()? };
+    let (l, t) = (r.left.max(monitor.left), r.top.max(monitor.top));
+    let (w, h) = ((r.right.min(monitor.right) - l) & !1, (r.bottom.min(monitor.bottom) - t) & !1);
+    (w >= 16 && h >= 16).then_some((l - monitor.left, t - monitor.top, w, h))
 }
 
 /// Fenêtres qu'on verrait dans Alt+Tab (visibles, réduites comprises, ni outils ni cachées par Windows), sauf Clippy.

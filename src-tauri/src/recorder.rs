@@ -385,7 +385,7 @@ pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> 
         std::thread::spawn(move || finish(&app, &sh, old));
     }
     if kind == "window" {
-        win::restore(fg.hwnd);
+        win::bring_front(fg.hwnd);
     }
     let rec = start(&cfg, &fg, None, kind == "window").map_err(start_error)?;
     rec.overlay(app, &cfg, true);
@@ -425,7 +425,8 @@ fn encoder_candidates(cfg: &Config) -> Vec<Vec<String>> {
     let own = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     // H.264 n'a pas la même échelle : CQ 34 en AV1 ≈ CQ 24 en H.264 à l'œil.
     let qh = cfg.quality.saturating_sub(10).max(1).to_string();
-    const QSV: &str = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12";
+    // Couleurs BT.709 déclarées : sinon le flux se dit RVB (gbr) et la lecture dans Clippy vire au violet.
+    const QSV: &str = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_color_primaries=bt709:out_color_transfer=bt709:out_range=tv";
     vec![
         // Cas normal : la carte qui affiche l'écran encode elle-même, l'image reste sur le GPU.
         enc(""),
@@ -499,11 +500,16 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     let dir = cfg.sessions_dir();
     let idx = win::output_index(fg.monitor);
     // Fenêtre : Windows Graphics Capture (suit la fenêtre même cachée par une autre), dimensions arrondies au pair.
-    let (src, key) = if window {
+    let screen = format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps);
+    let area = window.then(|| win::window_area_on(fg.hwnd, fg.monitor)).flatten();
+    let (src, key) = if window && win::window_capture_borderless() {
         (format!("gfxcapture=hwnd={}:max_framerate={}:width=-2:height=-2", fg.hwnd as usize, cfg.fps), "window".to_string())
+    } else if let Some((x, y, w, h)) = area {
+        // Windows 10 : la capture de fenêtre impose un cadre jaune, on filme donc l'écran recadré sur la fenêtre.
+        // shortcut: ce qui passe devant la fenêtre est filmé et un déplacement n'est pas suivi ; Windows 11 n'a pas ce souci.
+        (format!("{screen}:offset_x={x}:offset_y={y}:video_size={w}x{h}"), screen.clone())
     } else {
-        let s = format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps);
-        (s.clone(), s)
+        (screen.clone(), screen)
     };
     let video = video_args(cfg, &src, &key);
     let (ext, fmt) = container(&video);

@@ -59,6 +59,20 @@
         <div class="pcol">
           <div class="stage" id="stage">
             <video id="video" preload="metadata"></video>
+            <div class="hud" id="hud">
+              <div class="hud-bar" id="hud-bar" title="Aller à ce moment"><div class="hud-fill" id="hud-fill"></div></div>
+              <div class="hud-row">
+                <span class="hud-l"><button class="hud-btn" id="hud-mute" title="Couper / remettre le son"><i>&#xE767;</i></button><span class="mono" id="hud-time"></span></span>
+                <span class="hud-c">
+                  <button class="hud-btn" data-skip="-10" title="−10 s (J)"><i>&#xE892;</i></button>
+                  <button class="hud-btn" data-skip="-5" title="−5 s (←)"><i>&#xED3C;</i></button>
+                  <button class="hud-btn big" id="hud-play" title="Lecture (Espace)"><i>&#xE768;</i></button>
+                  <button class="hud-btn" data-skip="5" title="+5 s (→)"><i>&#xED3D;</i></button>
+                  <button class="hud-btn" data-skip="10" title="+10 s (L)"><i>&#xE893;</i></button>
+                </span>
+                <span class="hud-r"><button class="hud-btn" id="hud-full" title="Plein écran (F)"><i>&#xE740;</i></button></span>
+              </div>
+            </div>
             <div class="ov" id="ov" hidden>
               <div class="crop" id="crop"><span data-c="nw"></span><span data-c="ne"></span><span data-c="sw"></span><span data-c="se"></span></div>
             </div>
@@ -198,6 +212,7 @@
       <dt>M</dt><dd>Poser un repère</dd>
       <dt>S</dt><dd>Capture d'écran PNG</dd>
       <dt>Entrée</dt><dd>Ajouter la sélection aux segments</dd>
+      <dt>F</dt><dd>Plein écran</dd>
       <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>
     <div class="row-end"><button class="btn">Fermer</button></div>

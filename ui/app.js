@@ -536,21 +536,50 @@ const loop = () => {
   eachA(a => { if (!a.seeking && Math.abs(a.currentTime - V.currentTime) > 0.12) a.currentTime = V.currentTime; });
   E.raf = requestAnimationFrame(loop);
 };
+const playIcons = () => document.querySelectorAll('#play i, #hud-play i');
 const togglePlay = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
 const seek = t => { V.currentTime = clamp(t, 0, E.dur); };
-V.addEventListener('play', () => { $('#play i').textContent = ''; cancelAnimationFrame(E.raf); loop(); });
-for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { $('#play i').textContent = ''; cancelAnimationFrame(E.raf); drawHead(); });
+V.addEventListener('play', () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); loop(); });
+for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); drawHead(); });
 V.addEventListener('seeked', () => { if (V.paused) drawHead(); });
 V.addEventListener('click', () => { if (!E.cropOn) togglePlay(); });
 $('#play').addEventListener('click', togglePlay);
+$('#hud-play').addEventListener('click', togglePlay);
 for (const b of document.querySelectorAll('[data-skip]')) b.addEventListener('click', () => seek(V.currentTime + +b.dataset.skip));
 $('#vol').addEventListener('input', e => { V.volume = +e.target.value; });
 $('#speed').addEventListener('change', e => { V.defaultPlaybackRate = V.playbackRate = +e.target.value; });
 
-const ph = $('#tl-ph'), timeEl = $('#time');
+const ph = $('#tl-ph'), timeEl = $('#time'), hudFill = $('#hud-fill'), hudTime = $('#hud-time');
+
+/* Barre de lecture par-dessus la vidéo : visible au survol, s'efface après 2 s sans bouger pendant la lecture. */
+let hudIdle = 0;
+const wakeHud = () => {
+  stage.classList.remove('idle');
+  clearTimeout(hudIdle);
+  hudIdle = setTimeout(() => { if (!V.paused) stage.classList.add('idle'); }, 2000);
+};
+stage.addEventListener('pointermove', wakeHud);
+V.addEventListener('pause', wakeHud);
+const hudBar = $('#hud-bar');
+const hudSeek = e => { const r = hudBar.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur); };
+hudBar.addEventListener('pointerdown', e => { hudBar.setPointerCapture(e.pointerId); hudSeek(e); });
+hudBar.addEventListener('pointermove', e => { if (hudBar.hasPointerCapture(e.pointerId)) hudSeek(e); });
+let lastVol = 1;
+$('#hud-mute').addEventListener('click', () => {
+  const v = V.volume ? 0 : lastVol;
+  if (V.volume) lastVol = V.volume;
+  $('#vol').value = v;
+  $('#vol').dispatchEvent(new Event('input'));
+});
+V.addEventListener('volumechange', () => { $('#hud-mute i').textContent = V.volume ? '\uE767' : '\uE74F'; });
+const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen()).catch(() => {});
+$('#hud-full').addEventListener('click', toggleFull);
+document.addEventListener('fullscreenchange', () => { $('#hud-full i').textContent = document.fullscreenElement ? '\uE73F' : '\uE740'; });
 function drawHead() {
   ph.style.left = pct(V.currentTime);
   timeEl.textContent = `${fmtT(V.currentTime)} / ${fmtT(E.dur)}`;
+  hudFill.style.width = pct(V.currentTime);
+  hudTime.textContent = `${fmtDur(V.currentTime)} / ${fmtDur(E.dur)}`;
   // Current marker = last one at or before the playhead (jumps land 2 s before it).
   const ms = marks(), t = V.currentTime + 2.5;
   let i = ms.length - 1;
@@ -703,6 +732,7 @@ document.addEventListener('keydown', e => {
     case 's': snap(); break;
     case 'enter': document.activeElement?.blur(); addSeg(); break; // preventDefault below also cancels a focused button's click
     case 'h': $('#help-dlg').showModal(); break;
+    case 'f': toggleFull(); break;
     default: return;
   }
   e.preventDefault();
