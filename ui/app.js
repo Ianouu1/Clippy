@@ -312,6 +312,7 @@ function applyStatus(st) {
   $('#rec').classList.toggle('paused', !!paused);
   $('#rec-game').textContent = on ? (st.game || 'Enregistrement') + (st.manual ? ' (manuel)' : '') : paused ? `${st.paused} en pause` : 'En veille · attend un jeu';
   $('#rec-btn').textContent = on ? 'Arrêter' : paused ? 'Reprendre' : 'Enregistrer';
+  $('#rec-stop').hidden = !paused;
   clearInterval(clock);
   const t = $('#rec-time');
   if (!on) { t.textContent = ''; return; }
@@ -328,6 +329,8 @@ $('#rec-btn').addEventListener('click', async e => {
   b.disabled = false;
   if (st) applyStatus(st);
 });
+
+$('#rec-stop').addEventListener('click', async () => { const st = await call('dismiss_pause'); if (st) applyStatus(st); });
 
 /* Choix de la source : un écran parmi tous, ou n'importe quelle fenêtre ouverte, avec un aperçu en direct. */
 let thumbTimer = 0;

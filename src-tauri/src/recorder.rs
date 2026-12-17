@@ -90,6 +90,8 @@ pub struct Shared {
     pub rec: Mutex<Option<Rec>>,
     /// Jeu arrêté à la main : on ne le relance pas automatiquement, mais « Reprendre » le relance.
     ignored: Mutex<Option<win::Foreground>>,
+    /// Pause close avec « Arrêter » : le jeu reste ignoré tant qu'il tourne, mais n'est plus affiché ni repris.
+    dismissed: AtomicBool,
     /// Dernier jeu / dernière fenêtre vus au premier plan : cible du bouton Enregistrer cliqué depuis Clippy.
     last: Mutex<(Option<win::Foreground>, Option<win::Foreground>)>,
     pub hotkey_thread: AtomicU32,
@@ -107,7 +109,7 @@ pub struct Status {
 
 impl Shared {
     pub fn new(cfg: Config) -> Arc<Shared> {
-        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), last: Mutex::new((None, None)), hotkey_thread: AtomicU32::new(0) })
+        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), dismissed: AtomicBool::new(false), last: Mutex::new((None, None)), hotkey_thread: AtomicU32::new(0) })
     }
 
     /// Un jeu a été arrêté à la main et tourne encore.
@@ -123,7 +125,7 @@ impl Shared {
         match &*self.rec.lock().unwrap() {
             Some(r) => Status { recording: true, game: Some(r.game.clone()), since: Some(r.since), manual: r.pid.is_none(), paused: None },
             None => {
-                let paused = self.ignored.lock().unwrap().as_ref().filter(|f| f.pid != std::process::id()).map(|f| game_name(&f.exe));
+                let paused = self.ignored.lock().unwrap().as_ref().filter(|f| f.pid != std::process::id() && !self.dismissed.load(Ordering::Relaxed)).map(|f| game_name(&f.exe));
                 Status { recording: false, game: None, since: None, manual: false, paused }
             }
         }
@@ -310,12 +312,19 @@ fn hms(t: f64) -> String {
     if d >= 3600 { format!("{}:{:02}:{:02}", d / 3600, d / 60 % 60, d % 60) } else { format!("{}:{:02}", d / 60, d % 60) }
 }
 
+/// « Arrêter » sur un jeu en pause : fin de la pause sans reprise.
+pub fn dismiss_pause(sh: &Shared) -> Status {
+    sh.dismissed.store(true, Ordering::Relaxed);
+    sh.status()
+}
+
 pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
     let current = sh.rec.lock().unwrap().take();
     let mut res = Ok(());
     match current {
         Some(rec) => {
             // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
+            sh.dismissed.store(false, Ordering::Relaxed);
             *sh.ignored.lock().unwrap() = if rec.pid.is_some() { Some(rec.fg.clone()) } else { win::foreground() };
             rec.overlay(app, &sh.cfg(), false);
             let (app, sh) = (app.clone(), sh.clone());
@@ -324,7 +333,8 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
         None => {
             let cfg = sh.cfg();
             let alive = |f: &win::Foreground| win::process_alive(f.pid);
-            let paused = sh.ignored.lock().unwrap().take().filter(|f| f.pid != std::process::id() && alive(f));
+            // Pause close avec « Arrêter » : on ne reprend pas ce jeu, il reste ignoré jusqu'à sa fermeture.
+            let paused = if sh.dismissed.load(Ordering::Relaxed) { None } else { sh.ignored.lock().unwrap().take().filter(|f| f.pid != std::process::id() && alive(f)) };
             let (last_game, last_any) = sh.last.lock().unwrap().clone();
             // Cible : jeu en pause, sinon fenêtre au premier plan (raccourci en jeu), sinon (clic depuis Clippy,
             // qui est alors au premier plan) le dernier jeu vu, puis la dernière fenêtre vue.
