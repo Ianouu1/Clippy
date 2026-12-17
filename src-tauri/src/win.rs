@@ -82,12 +82,12 @@ pub fn exe_name(pid: u32) -> Option<String> {
     }
 }
 
-/// PID du process racine d'une appli multi-process (ex. Discord), pour capturer son son.
-pub fn root_process(names: &[&str]) -> Option<u32> {
+/// (pid, pid du parent, exe) de tous les process.
+fn processes() -> Vec<(u32, u32, String)> {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     let mut procs = vec![];
     unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return procs };
         let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut ok = Process32FirstW(snap, &mut e).is_ok();
         while ok {
@@ -97,9 +97,29 @@ pub fn root_process(names: &[&str]) -> Option<u32> {
         }
         let _ = CloseHandle(snap);
     }
+    procs
+}
+
+/// PID du process racine d'une appli multi-process (ex. Discord), pour capturer son son.
+pub fn root_process(names: &[&str]) -> Option<u32> {
+    let procs = processes();
     let is = |n: &str| names.iter().any(|x| x.eq_ignore_ascii_case(n));
     let ours: Vec<_> = procs.iter().filter(|p| is(&p.2)).collect();
     ours.iter().find(|p| !ours.iter().any(|q| q.0 == p.1)).map(|p| p.0)
+}
+
+/// `pid` est un sous-process (même lointain) de `ancestor`.
+pub fn descends_from(pid: u32, ancestor: u32) -> bool {
+    let procs = processes();
+    let mut cur = pid;
+    for _ in 0..8 {
+        match procs.iter().find(|p| p.0 == cur) {
+            Some(p) if p.1 == ancestor => return true,
+            Some(p) if p.1 != 0 && p.1 != cur => cur = p.1,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// Écran actuel d'une fenêtre ; None si elle a disparu ou est réduite (on ne bascule pas pour ça).
@@ -424,5 +444,13 @@ mod tests {
             assert!(w.hwnd != 0 && !w.title.trim().is_empty());
             println!("{} | {} | {}", w.hwnd, w.exe, w.title);
         }
+    }
+
+    #[test]
+    fn child_descends_from_us() {
+        let mut c = std::process::Command::new("cmd").args(["/c", "ping -n 3 127.0.0.1 >nul"]).spawn().unwrap();
+        assert!(super::descends_from(c.id(), std::process::id()));
+        assert!(!super::descends_from(std::process::id(), c.id()));
+        let _ = c.kill();
     }
 }

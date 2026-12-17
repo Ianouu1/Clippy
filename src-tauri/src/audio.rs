@@ -149,7 +149,8 @@ fn watch_apps(bufs: Vec<Buf>, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, s
             if skip_exe.contains(&exe.to_lowercase()) {
                 continue; // autre process du jeu ou de Discord : déjà sur sa piste
             }
-            let name = app_label(&exe);
+            // Le lecteur de Clippy tourne dans un process WebView2 (« msedgewebview2 ») : l'appeler Clippy.
+            let name = if crate::win::descends_from(pid, std::process::id()) { "Clippy".into() } else { app_label(&exe) };
             let mut l = labels.lock().unwrap();
             // Même appli avec un nouveau process (onglet, redémarrage) : même piste.
             let slot = match l[TRACKS.len()..].iter().position(|x| *x == name) {
