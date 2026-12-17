@@ -471,7 +471,7 @@ function loadWave(m) {
 }
 const wave = $('#tl-wave');
 /* Une couleur par piste, la même sur la frise et sur la pastille. */
-const TR_COLORS = ['#6aa9ff', '#58c48e', '#ef8a5b', '#c48ef0', '#5fd0d0', '#f07fae', '#b5c25a'];
+const TR_COLORS = ['#7c9cff', '#4cc38a', '#f2855a', '#b18cf2', '#3fc1c9', '#ef6f9c', '#c9c45a'];
 const trColor = i => TR_COLORS[(i - 1) % TR_COLORS.length];
 const lanes = $('#tl-lanes');
 // Pistes réelles (ni « Tout » ni emplacement vide), dans l'ordre de la vidéo.
@@ -479,6 +479,7 @@ const trIdx = () => (E.m?.tracks || []).flatMap((l, i) => (i && l ? [i] : []));
 function setSplit() {
   const on = !$('#tl-split').hidden && localStorage.split === '1';
   tl.classList.toggle('split', on);
+  $('#tlrow').classList.toggle('split', on);
   tl.style.setProperty('--n', on ? trIdx().length : 0);
   $('#tl-split').classList.toggle('on', on);
 }
@@ -502,14 +503,15 @@ function canvas(c) {
   c.height = Math.round(r.height * dpr);
   return [c.getContext('2d'), c.width, c.height, dpr];
 }
-/* Frise : mélange de toutes les pistes, coloré par piste (au volume réglé) ; en mode séparé, une ligne par piste. */
+/* Frise : le mélange en gris ; pistes dépliées, le mélange se colore par piste et chaque piste a sa ligne. */
 function drawWave() {
   const [g, W, H] = canvas(wave);
   const ids = trIdx(), tw = E.tw && ids.every(i => E.tw[i]?.length) ? E.tw : null;
   if (!W || !E.dur) return;
+  const split = tl.classList.contains('split');
   if (!tw) {
     if (E.peaks?.length) {
-      g.fillStyle = '#ecebe838';
+      g.fillStyle = '#ecebe84d';
       bins(E.peaks, W).forEach((v, x) => { const h = Math.max(1, v / 255 * H); g.fillRect(x, (H - h) / 2, 1, h); });
     }
   } else {
@@ -518,28 +520,32 @@ function drawWave() {
       const a = bs.map((b, k) => amp(b[x]) * vol[k]), sum = a.reduce((s, y) => s + y, 0);
       const h = fromAmp(sum) * H;
       if (h < 1) continue;
+      if (!split) { g.fillStyle = '#ecebe84d'; g.fillRect(x, (H - h) / 2, 1, h); continue; }
       let y = (H - h) / 2;
       a.forEach((y2, k) => {
         if (!y2) return;
-        g.fillStyle = TR_COLORS[(ids[k] - 1) % TR_COLORS.length] + '99';
+        g.fillStyle = trColor(ids[k]) + 'b3';
         g.fillRect(x, y, 1, h * y2 / sum);
         y += h * y2 / sum;
       });
     }
   }
-  drawLanes(tw, ids);
+  drawLanes(tw, ids, split);
 }
-function drawLanes(tw, ids) {
+function drawLanes(tw, ids, split) {
   const [g, W, , dpr] = canvas(lanes);
-  if (!W || !tl.classList.contains('split')) return;
-  const L = 18 * dpr, H = 14 * dpr;
+  if (!W || !split) return;
+  const L = 24 * dpr, H = 20 * dpr, r = 4 * dpr;
   ids.forEach((i, k) => {
-    const y0 = k * L + 2 * dpr;
-    g.fillStyle = '#ffffff0a';
-    g.fillRect(0, y0, W, H);
+    const y0 = k * L + 2 * dpr, c = trColor(i), on = E.trVol[i] > 0;
+    g.fillStyle = '#1d1e21';
+    g.beginPath();
+    g.roundRect(0, y0, W, H, r);
+    g.fill();
     if (!tw) return;
-    g.fillStyle = trColor(i) + (E.trVol[i] > 0 ? 'cc' : '40');
-    bins(tw[i], W).forEach((v, x) => { const h = fromAmp(amp(v) * Math.max(E.trVol[i], 0.25)) * H; if (h >= 1) g.fillRect(x, y0 + (H - h) / 2, 1, h); });
+    g.fillStyle = c + (on ? 'd9' : '33');
+    const pad = 2 * dpr, hh = H - 2 * pad;
+    bins(tw[i], W).forEach((v, x) => { const h = fromAmp(amp(v) * Math.max(E.trVol[i], 0.3)) * hh; if (h >= 1) g.fillRect(x, y0 + pad + (hh - h) / 2, 1, h); });
   });
 }
 new ResizeObserver(drawWave).observe(wave);
@@ -633,8 +639,8 @@ function setupTracks(m) {
   E.trVol = tr.map(l => (l ? 1 : 0));
   E.tw = null;
   $('#tracks').hidden = $('#tl-split').hidden = !on;
-  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<span class="trk"><button class="chip on" data-i="${i}" title="Couper / remettre">${esc(l)}</button><input type="range" min="0" max="1" step="0.05" value="1" data-i="${i}" aria-label="Volume ${esc(l)}"><output>100 %</output></span>` : '').join('') : '';
-  for (const c of $('#tracks').querySelectorAll('.chip')) c.style.setProperty('--c', trColor(+c.dataset.i));
+  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<div class="head" data-i="${i}" tabindex="0" role="slider" aria-label="Volume ${esc(l)}" aria-valuemin="0" aria-valuemax="100" title="Glisser : volume · double-clic : 100 %"><button class="dot" title="Couper / remettre" tabindex="-1"></button><span class="nm">${esc(l)}</span><output></output></div>` : '').join('') : '';
+  for (const h of $('#tracks').children) { h.style.setProperty('--c', trColor(+h.dataset.i)); setVol(+h.dataset.i, 1); }
   setSplit();
   drawWave();
   if (!on) return;
@@ -661,20 +667,35 @@ function setupTracks(m) {
   });
 }
 function setVol(i, v) {
+  v = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
   E.trVol[i] = v;
-  const r = $(`#tracks input[data-i="${i}"]`);
-  r.value = v;
-  r.nextElementSibling.textContent = `${Math.round(v * 100)} %`;
-  r.previousElementSibling.classList.toggle('on', v > 0);
+  const h = $(`#tracks .head[data-i="${i}"]`);
+  h.style.setProperty('--v', v);
+  h.querySelector('output').textContent = `${Math.round(v * 100)} %`;
+  h.setAttribute('aria-valuenow', Math.round(v * 100));
+  h.classList.toggle('mute', !v);
   if (E.aud[i - 1]) E.aud[i - 1].volume = V.volume * v;
   drawWave();
 }
-$('#tracks').addEventListener('input', e => setVol(+e.target.dataset.i, +e.target.value));
-$('#tracks').addEventListener('click', e => {
-  const b = e.target.closest('.chip');
-  if (!b) return;
-  const i = +b.dataset.i;
-  if (E.trVol[i] > 0) { b.dataset.prev = E.trVol[i]; setVol(i, 0); } else setVol(i, +(b.dataset.prev || 1));
+const muteTrack = (h, i) => { if (E.trVol[i] > 0) { h.dataset.prev = E.trVol[i]; setVol(i, 0); } else setVol(i, +(h.dataset.prev || 1)); };
+// En-tête = fader : on règle le volume en glissant dessus, la pastille coupe la piste.
+$('#tracks').addEventListener('pointerdown', e => {
+  const h = e.target.closest('.head');
+  if (!h) return;
+  const i = +h.dataset.i;
+  if (e.target.closest('.dot')) { muteTrack(h, i); return; }
+  const r = h.getBoundingClientRect(), x0 = e.clientX, v0 = E.trVol[i];
+  h.setPointerCapture(e.pointerId);
+  h.onpointermove = ev => setVol(i, v0 + (ev.clientX - x0) / r.width);
+  h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
+});
+$('#tracks').addEventListener('dblclick', e => { const h = e.target.closest('.head'); if (h && !e.target.closest('.dot')) setVol(+h.dataset.i, 1); });
+$('#tracks').addEventListener('keydown', e => {
+  const h = e.target.closest('.head'), d = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[e.key];
+  if (!h || (d === undefined && e.key !== 'm')) return;
+  e.preventDefault();
+  e.stopPropagation(); // sinon les flèches déplacent aussi la lecture
+  if (d === undefined) muteTrack(h, +h.dataset.i); else setVol(+h.dataset.i, E.trVol[+h.dataset.i] + d);
 });
 const eachA = f => { for (const a of E.aud) if (a) f(a); };
 V.addEventListener('seeking', () => eachA(a => { a.currentTime = V.currentTime; }));

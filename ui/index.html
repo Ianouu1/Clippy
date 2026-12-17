@@ -129,13 +129,16 @@
           </div>
         </aside>
       </div>
-      <div class="tlrow">
+      <div class="tlrow" id="tlrow">
+        <div class="tlside">
         <div class="mknav">
           <button class="btn icon" id="mk-prev" title="Repère précédent (P)">◀</button>
           <span id="mk-n"></span>
           <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
           <button class="btn icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
-          <button class="btn icon" id="tl-split" title="Pistes séparées" hidden><i>&#xE8FD;</i></button>
+          <button class="btn icon" id="tl-split" title="Pistes audio" hidden><i>&#xE767;</i></button>
+        </div>
+        <div class="heads" id="tracks" hidden></div>
         </div>
         <div class="tl-scroll" id="tl-scroll" title="Ctrl+molette : zoom · molette : défiler">
           <div class="tl" id="tl">
@@ -151,7 +154,6 @@
           </div>
         </div>
       </div>
-      <div class="trks" id="tracks" hidden></div>
       <div class="rows mklist" id="mk-list"></div>
     </section>
 
