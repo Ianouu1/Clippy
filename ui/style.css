@@ -172,6 +172,12 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .hud-btn:hover { background: #ffffff26; }
 .hud-btn.big { width: 40px; height: 40px; }
 .hud-btn.big i { font-size: 18px; }
+.hud-vol { display: flex; align-items: center; }
+.hud-vol #vol { width: 0; margin: 0; opacity: 0; accent-color: #fff; transition: width .15s, opacity .15s, margin .15s; }
+.hud-vol:hover #vol, .hud-vol:focus-within #vol { width: 80px; margin: 0 6px 0 2px; opacity: 1; }
+#speed { appearance: none; width: auto; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: #fff; font: inherit; cursor: pointer; }
+#speed:hover { background: #ffffff26; }
+#speed option { background: #1b1b1f; color: #fff; }
 .ov { position: absolute; overflow: hidden; }
 .crop { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 100vmax rgba(0,0,0,.65); cursor: move; touch-action: none; }
 .crop span { position: absolute; width: 12px; height: 12px; background: #fff; border-radius: 2px; }
@@ -183,8 +189,6 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .ctl .quick { display: inline-flex; }
 .ctl .quick button { padding: 5px 10px; }
 #loop-sel.on { border-color: var(--text); background: #ecebe81f; }
-.ctl #vol { width: 80px; }
-.ctl select { width: auto; padding: 4px 6px; }
 .side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .grp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .grp h4 + h4 { margin-top: 0; }

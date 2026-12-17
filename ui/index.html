@@ -62,7 +62,7 @@
             <div class="hud" id="hud">
               <div class="hud-bar" id="hud-bar" title="Aller à ce moment"><div class="hud-sel" id="hud-sel"></div><div class="hud-fill" id="hud-fill"></div></div>
               <div class="hud-row">
-                <span class="hud-l"><button class="hud-btn" id="hud-mute" title="Couper / remettre le son"><i>&#xE767;</i></button><span class="mono" id="hud-time"></span></span>
+                <span class="hud-l"><span class="hud-vol"><button class="hud-btn" id="hud-mute" title="Couper / remettre le son"><i>&#xE767;</i></button><input type="range" id="vol" min="0" max="1" step="0.05" value="1" aria-label="Volume"></span><span class="mono" id="hud-time"></span></span>
                 <span class="hud-c">
                   <button class="hud-btn" data-skip="-10" title="−10 s (J)"><i>&#xE892;</i></button>
                   <button class="hud-btn" data-skip="-5" title="−5 s (←)"><i>&#xED3C;</i></button>
@@ -70,7 +70,7 @@
                   <button class="hud-btn" data-skip="5" title="+5 s (→)"><i>&#xED3D;</i></button>
                   <button class="hud-btn" data-skip="10" title="+10 s (L)"><i>&#xE893;</i></button>
                 </span>
-                <span class="hud-r"><button class="hud-btn" id="hud-full" title="Plein écran (F)"><i>&#xE740;</i></button></span>
+                <span class="hud-r"><select id="speed" title="Vitesse"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select><button class="hud-btn" id="hud-full" title="Plein écran (F)"><i>&#xE740;</i></button></span>
               </div>
             </div>
             <div class="ov" id="ov" hidden>
@@ -88,10 +88,6 @@
             <button class="btn" id="set-out" title="Fin de la sélection ici (O)">Fin ]</button>
             <button class="btn" id="mk-add" title="Poser un repère ici (M)">+ Repère</button>
             <button class="btn" id="snap" title="Image PNG sans perte, dans le dossier Captures (S)">Capture</button>
-            <input type="range" id="vol" min="0" max="1" step="0.05" value="1" title="Volume">
-            <select id="speed" title="Vitesse">
-              <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option>
-            </select>
           </div>
         </div>
         <aside class="side">
