@@ -10,13 +10,20 @@ try {
     git -C $repo pull --rebase --autostash
     if ($LASTEXITCODE) { throw "Récupération depuis GitHub impossible (conflit ?) : à régler avec Claude." }
     Push-Location "$repo\src-tauri"
-    cargo tauri build
+    # Sans installeur : Clippy est déjà installé, on remplace juste l'exe (l'installeur ne sert qu'à la 1re installation).
+    cargo tauri build --no-bundle
     if ($LASTEXITCODE) { throw "La compilation a échoué (code $LASTEXITCODE)." }
     Pop-Location
-    $setup = Get-ChildItem "$repo\src-tauri\target\release\bundle\nsis\*-setup.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
+    $built = "$repo\src-tauri\target\release\clippy.exe"
     New-Item -ItemType Directory -Force "$repo\dist" | Out-Null
-    Copy-Item "$repo\src-tauri\target\release\clippy.exe", $setup.FullName "$repo\dist" -Force
-    Start-Process $setup.FullName -ArgumentList '/S' -Wait
+    Copy-Item $built "$repo\dist" -Force
+    if (Test-Path $exe) { Copy-Item $built $exe -Force }
+    else {
+        cargo tauri build  # 1re installation sur ce PC : il faut l'installeur
+        $setup = Get-ChildItem "$repo\src-tauri\target\release\bundle\nsis\*-setup.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
+        Copy-Item $setup.FullName "$repo\dist" -Force
+        Start-Process $setup.FullName -ArgumentList '/S' -Wait
+    }
     Start-Process $exe
 } catch {
     Write-Host $_ -ForegroundColor Red

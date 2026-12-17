@@ -69,8 +69,9 @@ Vidéos : `%USERPROFILE%\Videos\Clippy\{Sessions,Clips,Captures}`. Réglages : `
 powershell -ExecutionPolicy Bypass -File outils\maj.ps1
 ```
 
-Le script récupère GitHub (`git pull`), compile (`cargo tauri build`, ~2 à 4 min), copie `clippy.exe` et
-l'installeur dans `dist/` (hors git), installe sans question dans `%LOCALAPPDATA%\Clippy` et relance.
+Le script récupère GitHub (`git pull`), compile sans installeur (`cargo tauri build --no-bundle`, ~25 s après la 1re fois), copie `clippy.exe`
+dans `dist/` (hors git) et par-dessus `%LOCALAPPDATA%\Clippy\clippy.exe`, puis relance. S'il n'est pas encore
+installé, le script fait l'installeur complet et l'installe sans question.
 C'est aussi ce que fait le bouton **Réglages → Système → Mettre à jour**, et Clippy le lance tout seul
 (toutes les 2 min) quand le code local ou GitHub est plus récent que lui, s'il est au repos : aucun
 enregistrement, aucun jeu en pause, fenêtre fermée.
