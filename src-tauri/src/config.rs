@@ -65,6 +65,8 @@ impl Default for Config {
                 "ms-teams.exe", "Zoom.exe", "POWERPNT.EXE", "Code.exe", "Taskmgr.exe", "LockApp.exe", "SearchHost.exe",
                 "ShellExperienceHost.exe", "StartMenuExperienceHost.exe", "TextInputHost.exe", "ScreenClippingHost.exe",
                 "NVIDIA Overlay.exe", "parsecd.exe",
+                // Outils de capture d'écran : leur sélection plein écran ressemble à un jeu.
+                "Lightshot.exe", "ShareX.exe", "Greenshot.exe", "SnippingTool.exe",
             ]
             .map(String::from)
             .to_vec(),
