@@ -1,0 +1,36 @@
+/* Maquettes v3 : même graphite que ui/style.css, on ne change que l'UX. */
+:root{--bg:#161719;--panel:#1d1e21;--raise:#26282c;--hover:#24262a;--line:#2b2d31;--line2:#3a3c41;--text:#ecebe8;--muted:#a8a6a2;--rec:#e5484d;--mk:#f0b429;--auto:#5fb3e6;--mono:"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",sans-serif;display:grid;grid-template-rows:44px minmax(0,1fr);overflow:hidden;font-variant-numeric:tabular-nums}
+i{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-style:normal;font-size:14px;line-height:1}
+.m{color:var(--muted)}.mono{font-family:var(--mono);font-size:12px}.grow{flex:1}
+button,input,select{font:inherit;color:inherit}
+.btn{background:var(--raise);border:1px solid var(--line2);border-radius:4px;padding:5px 12px;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.btn.primary{background:var(--text);color:#111;border-color:var(--text);font-weight:600}
+.btn.flat{background:none;border-color:transparent;color:var(--muted)}
+.btn.icon{padding:5px 8px}
+input.f{background:var(--panel);border:1px solid var(--line2);border-radius:4px;padding:5px 8px;width:100%}
+header{display:flex;align-items:center;gap:12px;padding:0 10px;border-bottom:1px solid var(--line)}
+header b{font-size:14px;margin-right:6px}
+nav{display:flex;gap:2px}nav a{padding:6px 10px;border-radius:4px;color:var(--muted)}nav a.on{color:var(--text);background:var(--raise)}
+.rec{display:flex;gap:10px;align-items:center;color:var(--muted)}.rec .dot{width:8px;height:8px;border-radius:50%;background:var(--rec)}.rec b{color:var(--text);font-weight:400}
+.wrap{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0}
+.pane{border-right:1px solid var(--line);overflow:auto;padding-bottom:12px}
+.pane h3{font-size:12px;color:var(--muted);font-weight:600;padding:14px 16px 6px}
+.pf{display:flex;justify-content:space-between;padding:6px 16px;color:var(--muted)}
+.pf.on{color:var(--text);background:var(--hover);box-shadow:inset 2px 0 0 var(--text)}
+main{min-width:0;overflow:auto;padding:16px 20px 24px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:20px}
+.ttl{display:flex;align-items:center;gap:12px}
+/* fausses vignettes de jeu */
+.im{position:relative;aspect-ratio:16/9;border-radius:3px;overflow:hidden;background:#000}
+.im::before{content:"";position:absolute;inset:0;background:var(--g)}
+.g1{--g:linear-gradient(180deg,#5b7da3 0,#a9b9c9 42%,#3a3f36 43%,#24271f 100%)}
+.g2{--g:linear-gradient(170deg,#1c2433 0,#3b4a66 45%,#c46a3a 46%,#2a1d18 100%)}
+.g3{--g:radial-gradient(circle at 70% 30%,#e3b46b 0 8%,transparent 9%),linear-gradient(180deg,#e7a768 0,#8a5a52 50%,#262028 51%,#121014 100%)}
+.g4{--g:linear-gradient(180deg,#0d1117 0,#1a2436 55%,#3b4252 56%,#1a1c20 100%)}
+.g5{--g:linear-gradient(160deg,#6b8f5e 0,#a7b98a 40%,#5c4b3a 41%,#2e2720 100%)}
+.g6{--g:linear-gradient(190deg,#2f2a44 0,#7a5ba6 40%,#1e1a2a 41%,#0c0b10 100%)}
+.badge{position:absolute;z-index:1;font:600 11px var(--mono);padding:1px 6px;border-radius:2px;background:#000c}
+.dur{right:6px;bottom:6px}

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy v3 · Clips par partie</title>
+<link rel="stylesheet" href="v3.css">
+<style>
+.tools{display:flex;gap:8px;align-items:center}
+.search{position:relative;width:260px}.search i{position:absolute;left:9px;top:8px;font-size:12px;color:var(--muted)}.search input{padding-left:28px}
+.chip{border:1px solid var(--line2);border-radius:99px;padding:3px 11px;color:var(--muted)}
+.chip.on{color:#111;background:var(--text);border-color:var(--text)}
+/* une partie = un bloc : en-tête, frise de la session avec la place de chaque clip, puis ses clips */
+.game{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:10px}
+.gh{display:flex;align-items:baseline;gap:10px}
+.gh b{font-size:14px}
+.strip{position:relative;height:18px;border-radius:3px;background:var(--panel);border:1px solid var(--line)}
+.strip span{position:absolute;top:2px;bottom:2px;min-width:4px;background:var(--text);border-radius:2px;opacity:.85}
+.strip span.hot{background:var(--mk);opacity:1}
+.strip small{position:absolute;top:20px;font:11px var(--mono);color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px 14px;margin-top:8px}
+.c{min-width:0}
+.c .t{font-weight:600;margin-top:6px;display:flex;gap:6px}
+.c .t span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.c .d{color:var(--muted)}
+/* survol : aperçu qui défile + actions directes, sans ouvrir l'éditeur */
+.c.hov .im{outline:1px solid var(--line2);outline-offset:2px}
+.acts{position:absolute;z-index:2;top:6px;right:6px;display:flex;gap:4px}
+.acts button{background:#000b;border:0;border-radius:4px;padding:5px 7px;color:#fff}
+.acts button.pri{background:var(--text);color:#111;font-weight:600;padding:4px 9px;font-size:12px}
+.scrub{position:absolute;z-index:2;left:0;right:0;bottom:0;height:3px;background:#fff3}.scrub::after{content:"";position:absolute;left:0;top:0;bottom:0;width:38%;background:#fff}
+.mk{left:6px;bottom:6px;background:var(--mk);color:#111}
+.ok{position:absolute;z-index:3;inset:0;display:grid;place-items:center;background:#000a;font-weight:600}
+.ok span{background:var(--text);color:#111;padding:5px 12px;border-radius:4px}
+.store{display:flex;flex-direction:column;gap:6px;padding:4px 16px}
+.bar{height:6px;border-radius:3px;background:var(--panel);display:flex;overflow:hidden}
+.bar i{display:block;height:100%}
+.legend{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+</style></head><body>
+<header>
+  <button class="btn flat icon"><i>&#xE700;</i></button><b>Clippy</b>
+  <nav><a>Sessions</a><a class="on">Clips</a><a>Réglages</a></nav>
+  <span class="grow"></span>
+  <div class="rec"><span class="dot"></span><b>vodka</b><span class="mono" style="color:var(--text)">0:42:10</span></div>
+  <button class="btn">Arrêter</button><button class="btn icon"><i>&#xE70D;</i></button>
+</header>
+<div class="wrap">
+  <aside class="pane">
+    <h3>Jeux</h3>
+    <div class="pf on"><span>Tous</span><span>14</span></div>
+    <div class="pf"><span>vodka</span><span>11</span></div>
+    <div class="pf"><span>Valorant</span><span>3</span></div>
+    <h3>Disque</h3>
+    <div class="store">
+      <div class="bar"><i style="width:23%;background:var(--text)"></i><i style="width:4%;background:var(--muted)"></i><i style="width:3%;background:#5a5c60"></i></div>
+      <div class="legend"><span>Sessions 35 Go</span><span>Clips 0,3 Go</span></div>
+      <div class="legend"><span>150 Go max</span><span>Supprimés 5,7 Go</span></div>
+    </div>
+    <div class="pf"><span>Supprimés récemment</span><span>6</span></div>
+  </aside>
+  <main>
+    <div class="ttl"><h1>Clips</h1><span class="m">14 · 512 Mo</span></div>
+    <div class="tools">
+      <label class="search"><i>&#xE721;</i><input class="f" placeholder="Rechercher un nom, un jeu…"></label>
+      <span class="chip on">Toutes les parties</span><span class="chip">★ Favoris</span><span class="chip">Avec repères</span><span class="chip">Pas encore partagés</span>
+      <span class="grow"></span><button class="btn">Sélectionner</button>
+    </div>
+
+    <section class="game">
+      <div class="gh"><b>vodka</b><span class="m">ce soir · 19:40 – en cours · 4 clips</span><span class="grow"></span><button class="btn flat">Ouvrir la session</button></div>
+      <div class="strip"><span style="left:12%;width:1.5%"></span><span style="left:31%;width:2%"></span><span class="hot" style="left:58%;width:1.2%"></span><span style="left:83%;width:2.4%"></span><small style="left:0">19:40</small><small style="right:0">maintenant</small></div>
+      <div class="grid">
+        <div class="c hov"><div class="im g1"><div class="acts"><button class="pri" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button><button title="Favori"><i>&#xE734;</i></button><button title="Plus"><i>&#xE712;</i></button></div><span class="badge mk">2 repères</span><span class="badge dur">0:34</span><div class="scrub"></div></div><div class="t"><span>Le saut du toit</span></div><div class="d">il y a 10 min · 45 Mo</div></div>
+        <div class="c"><div class="im g2"><span class="badge dur">0:41</span><div class="ok"><span>Copié · Ctrl+V dans Discord</span></div></div><div class="t"><span>Course poursuite</span></div><div class="d">il y a 50 min · 58 Mo · partagé</div></div>
+        <div class="c"><div class="im g4"><span class="badge dur">0:30</span></div><div class="t"><span>Clip 21:12</span><span class="m" style="font-weight:400">clip instantané</span></div><div class="d">il y a 1 h · 37 Mo</div></div>
+        <div class="c"><div class="im g3"><span class="badge dur">1:02</span></div><div class="t"><span>Coucher de soleil</span><span style="color:var(--mk)">★</span></div><div class="d">il y a 2 h · 88 Mo</div></div>
+      </div>
+    </section>
+
+    <section class="game">
+      <div class="gh"><b>Valorant</b><span class="m">hier · 21:05 – 23:48 · 3 clips</span><span class="grow"></span><button class="btn flat">Ouvrir la session</button></div>
+      <div class="strip"><span style="left:22%;width:1%"></span><span style="left:47%;width:1%"></span><span style="left:90%;width:1.4%"></span><small style="left:0">21:05</small><small style="right:0">23:48</small></div>
+      <div class="grid">
+        <div class="c"><div class="im g6"><span class="badge dur">0:18</span></div><div class="t"><span>Ace sur Ascent</span></div><div class="d">hier 21:44 · 19 Mo</div></div>
+        <div class="c"><div class="im g5"><span class="badge dur">0:22</span></div><div class="t"><span>Clutch 1v3</span></div><div class="d">hier 22:31 · 24 Mo</div></div>
+        <div class="c"><div class="im g4"><span class="badge dur">0:15</span></div><div class="t"><span>Clip 23:41</span></div><div class="d">hier 23:41 · 16 Mo</div></div>
+      </div>
+    </section>
+  </main>
+</div>
+</body></html>

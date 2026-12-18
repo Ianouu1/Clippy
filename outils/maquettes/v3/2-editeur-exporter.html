@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy v3 · Éditeur</title>
+<link rel="stylesheet" href="v3.css">
+<style>
+.wrap{grid-template-columns:minmax(0,1fr)}
+main{gap:10px}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;min-height:0}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.vid{border-radius:4px}
+.vid .hud{position:absolute;z-index:2;left:0;right:0;bottom:0;padding:24px 12px 8px;background:linear-gradient(transparent,#000c);display:flex;gap:12px;align-items:center;color:#fff}
+.vid .sel{position:absolute;z-index:1;left:12px;right:12px;bottom:40px;height:3px;background:#fff3}
+.vid .sel b{position:absolute;left:18%;width:61%;top:0;bottom:0;background:#fff8}
+.vid .sel i{position:absolute;left:37%;top:-3px;width:9px;height:9px;border-radius:50%;background:#fff}
+/* barre de découpe : la sélection se lit et se corrige ici, plus de colonne « Sélection » */
+.cut{display:flex;align-items:center;gap:8px}
+.tc{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line2);border-radius:4px;padding:3px 4px 3px 9px}
+.tc input{width:62px;background:none;border:0;font:12px var(--mono);color:var(--text)}
+.tc button{border:0;background:var(--raise);border-radius:3px;padding:2px 7px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:4px;overflow:hidden}
+.seg a{padding:5px 10px;border-left:1px solid var(--line2)}.seg a:first-child{border-left:0}.seg a.on{background:var(--text);color:#111;font-weight:600}
+/* frise collée à la vidéo, repères nommés directement dessus */
+.tl{position:relative;height:96px;margin-top:4px}
+.ruler{display:flex;justify-content:space-between;color:var(--muted);font:11px var(--mono);height:16px}
+.lane{position:absolute;top:22px;left:0;right:0;height:46px;display:flex;gap:1px;border-radius:3px;overflow:hidden;opacity:.75}
+.lane div{flex:1}
+.wave{position:absolute;top:72px;left:0;right:0;height:22px;background:repeating-linear-gradient(90deg,#5a5c60 0 2px,transparent 2px 4px);mask:linear-gradient(0deg,#000 0,#000 100%);clip-path:polygon(0 60%,5% 30%,10% 55%,18% 10%,24% 50%,30% 35%,38% 0,44% 40%,52% 25%,60% 60%,66% 20%,74% 45%,82% 15%,90% 50%,100% 40%,100% 100%,0 100%)}
+.range{position:absolute;top:20px;bottom:0;left:18%;width:61%;border:2px solid var(--text);border-radius:3px;background:#ecebe812}
+.range::before,.range::after{content:"";position:absolute;top:28%;bottom:28%;width:6px;background:var(--text);border-radius:2px}
+.range::before{left:-5px}.range::after{right:-5px}
+.range span{position:absolute;top:-22px;left:50%;transform:translateX(-50%);background:var(--text);color:#111;font:600 11px var(--mono);padding:1px 6px;border-radius:2px}
+.ph{position:absolute;top:16px;bottom:-2px;left:37%;width:2px;background:var(--rec)}
+.ph::before{content:"";position:absolute;top:-2px;left:-5px;border:6px solid transparent;border-top-color:var(--rec)}
+.mkr{position:absolute;top:22px;height:46px;width:2px;background:var(--mk)}
+.mkr span{position:absolute;bottom:-1px;left:4px;background:var(--mk);color:#111;font-size:11px;font-weight:600;padding:0 5px;border-radius:2px;white-space:nowrap}
+.mkr.auto{background:var(--auto)}.mkr.auto span{background:var(--auto)}
+/* panneau de droite : une question, « où va ce clip ? » */
+.out{display:flex;flex-direction:column;gap:10px;border-left:1px solid var(--line);padding-left:18px}
+.out h4{font-size:12px;color:var(--muted);font-weight:600}
+.dest{display:grid;grid-template-columns:22px 1fr auto;gap:2px 10px;align-items:center;padding:10px 12px;border:1px solid var(--line2);border-radius:6px}
+.dest.on{border-color:var(--text);background:var(--hover)}
+.dest i{font-size:16px;grid-row:span 2}
+.dest b{font-weight:600}.dest small{grid-column:2;color:var(--muted)}.dest .sz{grid-row:span 2;font:12px var(--mono);color:var(--muted)}
+.more{display:flex;flex-direction:column;gap:8px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.go{padding:10px;font-size:14px;justify-content:center}
+.small{font-size:12px}
+</style></head><body>
+<header>
+  <button class="btn flat icon"><i>&#xE700;</i></button><b>Clippy</b>
+  <nav><a>Sessions</a><a class="on">Clips</a><a>Réglages</a></nav>
+  <span class="grow"></span>
+  <div class="rec"><span class="dot" style="background:#5a5c60"></span>En veille · attend un jeu</div>
+  <button class="btn">Enregistrer</button><button class="btn icon"><i>&#xE70D;</i></button>
+</header>
+<div class="wrap"><main>
+  <div class="ttl">
+    <button class="btn flat icon" title="Retour (Échap)"><i>&#xE72B;</i></button>
+    <h1>Le saut du toit</h1><span class="m">vodka · il y a 10 min · 0:34 · 45 Mo</span>
+    <span class="grow"></span>
+    <button class="btn flat icon" title="Favori"><i>&#xE734;</i></button>
+    <button class="btn flat icon" title="Raccourcis (H)">?</button>
+    <button class="btn flat icon" title="Plus : renommer, dossier, supprimer"><i>&#xE712;</i></button>
+  </div>
+  <div class="ed">
+    <div class="col">
+      <div class="im vid g1"><div class="sel"><b></b><i></i></div><div class="hud"><i>&#xE769;</i><span class="mono">0:12.4 / 0:34.0</span><span class="grow"></span><span class="mono">1×</span><i>&#xE740;</i></div></div>
+      <div class="cut">
+        <span class="tc"><span class="m small">Début</span><input value="0:06.2"><button title="Ici (I)">I</button></span>
+        <span class="tc"><span class="m small">Fin</span><input value="0:26.8"><button title="Ici (O)">O</button></span>
+        <span class="mono">= 0:20.6</span>
+        <button class="btn flat" title="Revoir la sélection (R)">↻ Revoir</button>
+        <span class="grow"></span>
+        <span class="m small">Les dernières</span><span class="seg"><a>15 s</a><a class="on">30 s</a><a>1 min</a></span>
+        <button class="btn" title="M">+ Repère</button>
+        <button class="btn icon" title="Capture PNG (S)"><i>&#xE722;</i></button>
+      </div>
+      <div class="tl">
+        <div class="ruler"><span>0:00</span><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span><span>0:25</span><span>0:30</span><span>0:34</span></div>
+        <div class="lane"><div class="im g1"></div><div class="im g1"></div><div class="im g3"></div><div class="im g3"></div><div class="im g2"></div><div class="im g2"></div><div class="im g5"></div><div class="im g5"></div></div>
+        <div class="wave"></div>
+        <div class="range"><span>0:20.6</span></div>
+        <div class="mkr" style="left:24%"><span>Saut</span></div>
+        <div class="mkr auto" style="left:66%"><span>Cri</span></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+    <aside class="out">
+      <h4>Nom</h4>
+      <input class="f" value="Le saut du toit">
+      <h4>Où va ce clip ?</h4>
+      <div class="dest on"><i>&#xE8BD;</i><b>Discord</b><span class="sz">~8 Mo</span><small>Moins de 10 Mo, copié : Ctrl+V</small></div>
+      <div class="dest"><i>&#xE8B7;</i><b>Fichier</b><span class="sz">~21 Mo</span><small>MP4 lisible partout</small></div>
+      <div class="dest"><i>&#xE8B9;</i><b>GIF</b><span class="sz">~6 Mo</span><small>Sans son, 15 images/s</small></div>
+      <div class="more">
+        <div class="row"><span>Cadre</span><span class="seg small"><a class="on">16:9</a><a>9:16</a><a>1:1</a><a>Libre</a></span></div>
+        <div class="row"><span>Segments</span><span class="m">1 · <a style="color:var(--text)">+ ajouter la sélection</a></span></div>
+        <div class="row m small"><span>Qualité Compatible (H.264)</span><a>modifier</a></div>
+      </div>
+      <button class="btn primary go">Copier pour Discord · 0:20</button>
+      <button class="btn flat" style="justify-content:center" title="Remplace ce clip par la sélection, l'original va dans Supprimés récemment">Découper ce clip sur place</button>
+    </aside>
+  </div>
+</main></div>
+</body></html>

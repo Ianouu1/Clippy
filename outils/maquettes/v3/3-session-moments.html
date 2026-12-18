@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Clippy v3 · Session en moments</title>
+<link rel="stylesheet" href="v3.css">
+<style>
+.wrap{grid-template-columns:300px minmax(0,1fr)}
+.s{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;align-items:center;padding:8px 16px}
+.s.on{background:var(--hover);box-shadow:inset 2px 0 0 var(--text)}
+.s .t{font-weight:600;display:flex;gap:6px}.s .t .sz{margin-left:auto;font-weight:400;color:var(--muted)}
+.s .d{color:var(--muted)}
+.live{color:var(--rec);font-weight:600}
+.keep{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line2);border-radius:6px;background:var(--panel)}
+/* vue d'ensemble : 3 h 32 sur une ligne, le bruit du jeu en relief, les repères dessus */
+.ov{position:relative;height:74px}
+.act{position:absolute;left:0;right:0;top:18px;height:40px;background:var(--panel);border-radius:3px;overflow:hidden}
+.act i{position:absolute;bottom:0;width:.5%;background:#5a5c60}
+.ov .mkr{position:absolute;top:12px;height:50px;width:2px;background:var(--mk)}
+.ov .mkr.auto{background:var(--auto)}
+.ov .mkr b{position:absolute;top:-14px;left:-6px;font:600 10px var(--mono);color:var(--mk)}
+.ov .mkr.auto b{color:var(--auto)}
+.ov .cl{position:absolute;top:58px;height:4px;background:var(--text);border-radius:2px}
+.ov .ruler{position:absolute;top:62px;left:0;right:0;display:flex;justify-content:space-between;font:11px var(--mono);color:var(--muted)}
+.hd{display:flex;align-items:baseline;gap:10px}
+.hd h2{font-size:15px}
+.moments{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.mo{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel)}
+.mo .im{border-radius:0}
+.mo .k{left:6px;top:6px;background:var(--mk);color:#111}
+.mo .k.auto{background:var(--auto)}
+.mo .b{padding:8px 10px;display:flex;flex-direction:column;gap:8px}
+.mo .r{display:flex;align-items:center;gap:6px}
+.mo .r .btn{padding:4px 10px;font-size:12px}
+.mo.done{opacity:.6}
+.done-tag{color:var(--muted);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:4px;overflow:hidden;font-size:12px}
+.seg a{padding:3px 8px;border-left:1px solid var(--line2)}.seg a:first-child{border-left:0}.seg a.on{background:var(--raise);color:var(--text)}
+.bottom{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted)}
+</style></head><body>
+<header>
+  <button class="btn flat icon"><i>&#xE700;</i></button><b>Clippy</b>
+  <nav><a class="on">Sessions</a><a>Clips</a><a>Réglages</a></nav>
+  <span class="grow"></span>
+  <div class="rec"><span class="dot"></span><b>vodka</b><span class="mono" style="color:var(--text)">0:42:10</span></div>
+  <button class="btn">Arrêter</button><button class="btn icon"><i>&#xE70D;</i></button>
+</header>
+<div class="wrap">
+  <aside class="pane">
+    <h3>Aujourd'hui</h3>
+    <div class="s"><div class="im g1"></div><div><div class="t"><span>vodka</span><span class="sz">2,1 Go</span></div><div class="d"><span class="live">En cours</span> · depuis 19:40</div><div class="d">3 repères</div></div></div>
+    <h3>Hier</h3>
+    <div class="s on"><div class="im g3"></div><div><div class="t"><span>vodka</span><span style="color:var(--mk)">★</span><span class="sz">14,7 Go</span></div><div class="d">19:40 – 23:12 · 3:32:00</div><div class="d">6 moments · 2 clips</div></div></div>
+    <div class="s"><div class="im g6"></div><div><div class="t"><span>Valorant</span><span class="sz">4,7 Go</span></div><div class="d">21:05 – 23:48 · 2:43:00</div><div class="d">3 moments · 3 clips</div></div></div>
+    <h3>Mardi 15</h3>
+    <div class="s"><div class="im g4"></div><div><div class="t"><span>vodka</span><span class="sz">2,5 Go</span></div><div class="d">02:34 – 03:12 · 38:00</div><div class="d">aucun moment</div></div></div>
+  </aside>
+  <main>
+    <div class="ttl">
+      <h1>vodka · hier soir</h1><span class="m">19:40 – 23:12 · 3:32:00 · 14,7 Go</span>
+      <span class="grow"></span>
+      <button class="btn">Ouvrir toute la session</button>
+      <button class="btn flat icon" title="Plus : renommer, dossier, supprimer"><i>&#xE712;</i></button>
+    </div>
+    <div class="ov">
+      <div class="act" id="act"></div>
+      <div class="mkr" style="left:9%"><b>1</b></div>
+      <div class="mkr auto" style="left:23%"><b>2</b></div>
+      <div class="mkr" style="left:44%"><b>3</b></div>
+      <div class="mkr" style="left:61%"><b>4</b></div>
+      <div class="mkr auto" style="left:78%"><b>5</b></div>
+      <div class="mkr" style="left:91%"><b>6</b></div>
+      <div class="cl" style="left:8.6%;width:.8%"></div><div class="cl" style="left:60.6%;width:.9%"></div>
+      <div class="ruler"><span>19:40</span><span>20:30</span><span>21:20</span><span>22:10</span><span>23:12</span></div>
+    </div>
+    <div class="hd"><h2>6 moments</h2><span class="m">repères posés à la touche et sons forts repérés tout seuls</span><span class="grow"></span><span class="m" style="font-size:12px">Durée d'un clip</span><span class="seg"><a>15 s</a><a class="on">30 s</a><a>1 min</a></span></div>
+    <div class="moments">
+      <div class="mo done"><div class="im g1"><span class="badge k">1 · touche</span><span class="badge dur">19:59</span></div><div class="b"><div class="r"><span class="done-tag">Déjà clippé → <b style="color:var(--text)">Le saut du toit</b></span></div></div></div>
+      <div class="mo"><div class="im g2"><span class="badge k auto">2 · son fort</span><span class="badge dur">20:29</span></div><div class="b"><div class="r"><button class="btn primary">Clip 30 s</button><button class="btn">Voir</button><span class="grow"></span><button class="btn flat icon" title="Ignorer ce moment"><i>&#xE711;</i></button></div></div></div>
+      <div class="mo"><div class="im g5"><span class="badge k">3 · touche</span><span class="badge dur">21:13</span></div><div class="b"><div class="r"><button class="btn primary">Clip 30 s</button><button class="btn">Voir</button><span class="grow"></span><button class="btn flat icon"><i>&#xE711;</i></button></div></div></div>
+      <div class="mo done"><div class="im g3"><span class="badge k">4 · touche</span><span class="badge dur">21:49</span></div><div class="b"><div class="r"><span class="done-tag">Déjà clippé → <b style="color:var(--text)">Coucher de soleil</b></span></div></div></div>
+      <div class="mo"><div class="im g4"><span class="badge k auto">5 · son fort</span><span class="badge dur">22:25</span></div><div class="b"><div class="r"><button class="btn primary">Clip 30 s</button><button class="btn">Voir</button><span class="grow"></span><button class="btn flat icon"><i>&#xE711;</i></button></div></div></div>
+      <div class="mo"><div class="im g6"><span class="badge k">6 · touche</span><span class="badge dur">22:52</span></div><div class="b"><div class="r"><button class="btn primary">Clip 30 s</button><button class="btn">Voir</button><span class="grow"></span><button class="btn flat icon"><i>&#xE711;</i></button></div></div></div>
+    </div>
+    <div class="bottom">
+      <i>&#xE74D;</i><span>Session supprimée dans 12 jours (sauf favori). Les clips restent.</span>
+      <span class="grow"></span><button class="btn flat">Garder pour toujours</button><button class="btn">Supprimer maintenant · libère 14,7 Go</button>
+    </div>
+  </main>
+</div>
+<script>
+// Activité sonore factice, stable d'une capture à l'autre.
+let s = 7; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280, act = document.getElementById('act');
+for (let x = 0; x < 100; x += .6) { const b = document.createElement('i'); b.style.left = x + '%'; b.style.height = (15 + r() * 45 + ([9,23,44,61,78,91].some(m => Math.abs(m - x) < 1.2) ? 40 : 0)) + '%'; act.append(b); }
+</script>
+</body></html>
