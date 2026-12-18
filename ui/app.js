@@ -99,6 +99,7 @@ async function confirmDelete(list) {
 
 /* ---------- navigation ---------- */
 function show(view) {
+  stopPreview();
   if (S.view === 'editor' && view !== 'editor') closeEditor();
   S.view = view;
   const isList = view === 'clips' || view === 'sessions';
@@ -125,9 +126,9 @@ const card = (m, i, hero) => `<article class="card${hero ? ' hero' : ''}${m.reco
 ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
 ${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
-<div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
+<div class="sub">${S.list === 'clips' ? '' : `<b>${esc(m.game || '—')}</b>`}${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
-<div class="acts"><button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button>${S.view === 'clips' ? '<button data-act="discord" title="Copier pour Discord (Ctrl+V dans Discord)">&#xE72D;</button>' : ''}<button data-act="rename" title="Renommer">&#xE70F;</button><button data-act="reveal" title="Ouvrir le dossier">&#xE838;</button><button data-act="delete" title="Supprimer">&#xE74D;</button></div>`}
+<div class="acts">${S.list === 'clips' ? '<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button>' : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
 </article>`;
 
 
@@ -139,22 +140,50 @@ const dayLabel = t => {
   return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 
+/* La partie (session) d'où vient un clip : retenue à l'export (from), sinon par l'heure pour les clips instantanés. */
+function partOf(c) {
+  if (c.from) return S.sessions.find(s => Math.abs(s.modified - c.from[0]) < 3) || null;
+  return S.sessions.find(s => c.modified >= s.modified - (s.duration || 0) - 5 && (s.recording || c.modified <= s.modified + 180)) || null;
+}
+// Passage du clip dans sa partie, en secondes depuis le début de la session.
+const spanIn = (c, s) => c.from ? [c.from[1], c.from[2]] : (e => [e - c.duration, e])(c.modified - (s.modified - (s.duration || 0)));
+const lc = t => t.charAt(0).toLowerCase() + t.slice(1);
+function groupHead(key, s, game, day, list) {
+  const n = plural(list.length, 'clip');
+  if (!s) return `<div class="part"><h4 class="day" data-g="${esc(key)}" title="Sélectionner ce groupe"><b>${esc(game)}</b> <span>${esc(lc(day))} · ${n}</span></h4></div>`;
+  const d = s.duration || 0, start = s.modified - d;
+  const marks = list.map(c => { const [a, b] = spanIn(c, s); return `<button class="pm" data-clip="${esc(c.path)}" title="${esc(c.name)}" style="--l:${clamp(a / (d || 1), 0, 1) * 100}%;--w:${clamp((b - a) / (d || 1), 0, 1) * 100}%"></button>`; }).join('');
+  return `<div class="part"><h4 class="day" data-g="${esc(key)}" title="Sélectionner les clips de cette partie"><b>${esc(game)}</b> <span>${esc(lc(dayLabel(start)))} · ${hm(start)} – ${s.recording ? 'en cours' : hm(s.modified)} · ${n}</span></h4>
+<span class="grow"></span>${s.recording ? '' : `<button class="btn flat" data-ses="${esc(s.path)}">Ouvrir la session</button>`}
+<div class="strip">${marks}<small>${hm(start)}</small><small>${s.recording ? 'maintenant' : hm(s.modified)}</small></div></div>`;
+}
 function renderList() {
+  stopPreview();
   const kind = S.list, items = S[kind], q = S.q.toLowerCase();
   const n = items.length, total = items.reduce((a, m) => a + m.size, 0);
   $('#list-title').textContent = kind === 'clips' ? 'Clips' : 'Sessions';
   $('#list-info').textContent = `${n} · ${fmtSize(total)}`;
-  let html = '', day = '';
-  S.vis = [];
+  for (const c of $('#chips').children) c.classList.toggle('on', !!c.dataset.fav === S.favOnly);
+  // Groupes dans l'ordre du plus récent : une partie (clips) ou un jour (sessions).
+  const groups = new Map();
   items.forEach((m, i) => {
     if (q && !m.name.toLowerCase().includes(q) && !(m.game || '').toLowerCase().includes(q)) return;
     if (S.favOnly && !m.favorite) return;
     if (S.game && (m.game || '—') !== S.game) return;
-    const d = dayLabel(m.modified);
-    if (d !== day) { day = d; html += `<h4 class="day" data-day="${esc(d)}" title="Sélectionner la journée">${esc(d)}</h4>`; }
-    S.vis.push(i);
-    html += card(m, i, false);
+    const s = kind === 'clips' ? partOf(m) : null, day = dayLabel(m.modified);
+    const key = s ? 's:' + s.path : kind === 'clips' ? `d:${m.game || '—'}|${day}` : 'd:' + day;
+    if (!groups.has(key)) groups.set(key, { s, game: m.game || '—', day, list: [] });
+    groups.get(key).list.push(i);
   });
+  let html = '';
+  S.vis = [];
+  S.groups = new Map();
+  for (const [key, g] of groups) {
+    S.groups.set(key, g.list.map(i => items[i].path));
+    html += kind === 'clips' ? groupHead(key, g.s, g.game, g.day, g.list.map(i => items[i]))
+      : `<h4 class="day" data-g="${esc(key)}" title="Sélectionner la journée">${esc(g.day)}</h4>`;
+    for (const i of g.list) { S.vis.push(i); html += card(items[i], i, false); }
+  }
   // Drop selected items that vanished (deleted elsewhere, renamed).
   const paths = new Set(items.map(m => m.path));
   for (const p of S.sel) if (!paths.has(p)) S.sel.delete(p);
@@ -284,12 +313,16 @@ function renderSide() {
     const games = new Map();
     for (const m of S.clips) games.set(m.game || '—', (games.get(m.game || '—') || 0) + 1);
     const size = l => l.reduce((a, m) => a + m.size, 0);
-    h = '<h3>Jeux</h3>' + f('data-filter=""', 'Tous', S.clips.length, v === 'clips' && !S.game && !S.favOnly)
+    // Jauge : sessions, clips et supprimés sur la limite des sessions (ou le total s'il la dépasse).
+    const [ss, cs, ts] = [size(S.sessions), size(S.clips), size(S.trash)], lim = (S.cfg?.maxStorageGb || 0) * 2 ** 30;
+    const tot = Math.max(lim, ss + cs + ts, 1), w = b => `style="width:${b / tot * 100}%"`;
+    h = '<h3>Jeux</h3>' + f('data-filter=""', 'Tous', S.clips.length, v === 'clips' && !S.game)
       + [...games].sort((a, b) => b[1] - a[1]).map(([g, n]) => f(`data-filter="g:${esc(g)}"`, g, n, S.game === g)).join('')
-      + f('data-filter="fav"', '★ Favoris', S.clips.filter(m => m.favorite).length, S.favOnly)
-      + '<h3>Disque</h3>' + f('', 'Clips', fmtSize(size(S.clips))) + f('', 'Sessions', fmtSize(size(S.sessions)))
-      + (S.cfg ? f('', 'Limite', `${S.cfg.maxStorageGb} Go`) : '')
-      + f('data-trash="1"', 'Supprimés récemment', S.trash.length ? fmtSize(size(S.trash)) : '', v === 'trash');
+      + `<h3>Disque</h3><div class="store" title="Au-delà de la limite, les sessions les plus anciennes sont supprimées (sauf les favoris)">
+<div class="gauge"><i class="g-s" ${w(ss)}></i><i class="g-c" ${w(cs)}></i><i class="g-t" ${w(ts)}></i></div>
+<div class="legend"><span><i class="g-s"></i>Sessions ${fmtSize(ss)}</span><span><i class="g-c"></i>Clips ${fmtSize(cs)}</span></div>
+<div class="legend m">${lim ? `<span>Limite des sessions ${S.cfg.maxStorageGb} Go</span>` : ''}</div></div>`
+      + f('data-trash="1"', 'Supprimés récemment', S.trash.length ? fmtSize(ts) : '', v === 'trash');
   } else {
     const items = S[S.list];
     h = f('data-all="1"', S.list === 'sessions' ? 'Toutes les sessions' : 'Tous les clips', items.length, v !== 'editor');
@@ -314,7 +347,6 @@ pane.addEventListener('click', e => {
   else if (t.dataset.sec) document.getElementById(t.dataset.sec).scrollIntoView({ block: 'start' });
   else {
     const k = t.dataset.filter;
-    S.favOnly = k === 'fav';
     S.game = k.startsWith('g:') ? k.slice(2) : null;
     if (S.view !== 'clips') show('clips'); else { renderList(); renderSide(); }
   }
@@ -332,12 +364,16 @@ const loadMediaSoon = () => { clearTimeout(mediaTimer); mediaTimer = setTimeout(
 
 grid.addEventListener('click', async e => {
   const day = e.target.closest('.day');
-  if (day) { // clic sur une date : sélectionne (ou désélectionne) toute la journée
-    const items = S[S.list], ps = S.vis.map(i => items[i]).filter(m => !m.recording && dayLabel(m.modified) === day.dataset.day).map(m => m.path);
+  if (day) { // clic sur un en-tête : sélectionne (ou désélectionne) tout le groupe
+    const live = new Set(S[S.list].filter(m => m.recording).map(m => m.path));
+    const ps = (S.groups.get(day.dataset.g) || []).filter(p => !live.has(p));
     const all = ps.every(p => S.sel.has(p));
     for (const p of ps) all ? S.sel.delete(p) : S.sel.add(p);
     return drawSelBar();
   }
+  const ses = e.target.closest('[data-ses]'), pm = e.target.closest('[data-clip]');
+  if (ses) { const s = S.sessions.find(x => x.path === ses.dataset.ses); if (s) openSession(s); return; }
+  if (pm) { const c = S.clips.find(x => x.path === pm.dataset.clip); if (c) openEditor(c); return; }
   const el = e.target.closest('.card');
   if (!el || el.classList.contains('live') || e.target.tagName === 'INPUT') return;
   const m = S[S.list][el.dataset.i];
@@ -345,16 +381,60 @@ grid.addEventListener('click', async e => {
   if (act === 'pick' || e.ctrlKey || e.shiftKey || ((S.selMode || S.sel.size) && !act)) pick(+el.dataset.i, e.shiftKey);
   else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
-  else if (act === 'discord') {
-    toast('Préparation pour Discord…');
-    if (await call('share_discord', { path: m.path }) !== undefined) toast('Copié : Ctrl+V dans Discord');
-  }
-  else if (act === 'rename') rename(el, m);
-  else if (act === 'delete') {
-    if (!await confirmDelete([m])) return;
-    if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
-  } else openEditor(m);
+  else if (act === 'discord') shareCard(el, m);
+  else if (act === 'more') menu(e.target.closest('button'), [
+    ['Renommer', () => { stopPreview(); rename(el, m); }],
+    ['Ouvrir le dossier', () => call('reveal', { path: m.path })],
+    ['Supprimer', async () => {
+      stopPreview(); // libère le fichier
+      if (!await confirmDelete([m])) return;
+      if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
+    }, 'danger'],
+  ]);
+  else openEditor(m);
 });
+
+/* Copier pour Discord depuis la carte : l'état s'affiche sur la vignette, pas dans un coin de l'écran. */
+async function shareCard(el, m) {
+  const th = el.querySelector('.thumb'), note = document.createElement('span');
+  note.className = 'note';
+  note.innerHTML = '<b>Préparation pour Discord…</b>';
+  th.append(note);
+  const ok = await call('share_discord', { path: m.path }) !== undefined;
+  if (!ok) return note.remove();
+  note.firstChild.textContent = 'Copié · Ctrl+V dans Discord';
+  note.classList.add('done');
+  setTimeout(() => note.remove(), 2500);
+}
+
+/* Aperçu au survol d'un clip : la vidéo joue en silence dans la vignette, avec sa progression. */
+let pv = null, pvTimer = 0;
+function stopPreview() {
+  clearTimeout(pvTimer);
+  if (!pv) return;
+  pv.v.removeAttribute('src');
+  pv.v.load();
+  pv.v.remove();
+  pv.bar.remove();
+  pv = null;
+}
+grid.addEventListener('pointerover', e => {
+  const th = e.target.closest('.thumb'), el = th?.closest('.card');
+  if (pv?.th === th && th) return;
+  stopPreview();
+  if (!th || S.list !== 'clips' || S.view !== 'clips' || el.classList.contains('live') || S.selMode || S.sel.size) return;
+  const m = S.clips[el.dataset.i];
+  pvTimer = setTimeout(() => {
+    const v = document.createElement('video'), bar = document.createElement('span');
+    Object.assign(v, { muted: true, loop: true, autoplay: true, className: 'pv' });
+    v.src = convertFileSrc(m.path);
+    bar.className = 'pvbar';
+    v.addEventListener('timeupdate', () => bar.style.setProperty('--p', v.duration ? v.currentTime / v.duration : 0));
+    th.append(v, bar);
+    pv = { th, v, bar };
+  }, 350);
+});
+grid.addEventListener('pointerleave', stopPreview);
 
 function rename(el, m) {
   const box = el.querySelector('.name'), inp = document.createElement('input');
@@ -383,6 +463,13 @@ function rename(el, m) {
 }
 
 $('#q').addEventListener('input', e => { S.q = e.target.value; renderList(); });
+$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; S.favOnly = !!c.dataset.fav; renderList(); });
+
+function openSession(s) {
+  if (S.list !== 'sessions') clearSel();
+  S.list = 'sessions';
+  openEditor(s);
+}
 
 /* ---------- recording status ---------- */
 let clock = 0;

@@ -4,15 +4,16 @@ const clips = [
   mk('Le saut du toit', 'vodka', 600, 34, 48e6, 't10.jpg', { markers: [3, 9] }),
   mk('Course poursuite', 'vodka', 3000, 41, 61e6, 't20.jpg', { favorite: true }),
   mk('Clip 19-12', 'vodka', 7000, 30, 39e6, 't30.jpg'),
-  mk('Braquage raté', 'vodka', 90000, 58, 80e6, 't40.jpg'),
-  mk('Drift', 'vodka', 95000, 22, 30e6, 't50.jpg'),
+  mk('Braquage raté', 'vodka', 79000, 58, 80e6, 't40.jpg', { from: [Math.round(now - 80000), 2000, 2058] }),
+  mk('Drift', 'vodka', 78000, 22, 30e6, 't50.jpg', { from: [Math.round(now - 80000), 9000, 9022] }),
+  mk('Dérapage', 'vodka', 95000, 22, 30e6, 't50.jpg'),
   mk('Sans vignette', 'Valorant', 200000, 18, 20e6, null),
   mk('Ace', 'Valorant', 210000, 26, 33e6, 't2.jpg'),
 ];
 const sessions = [
   mk('vodka 2026-12-16 21-04', 'vodka', 30, 4354, 14.2e9, 't10.jpg', { markers: [700, 1850, 2290, 3100, 3800], recording: location.hash.slice(1) !== 'idle' }),
   mk('Valorant 2026-12-16 18-40', 'Valorant', 9000, 4320, 5.1e9, 't2.jpg', { markers: [900, 2400], unclipped: 2, tracks: ['Tout', 'Jeu', 'Discord', 'Micro', 'Spotify', '', '', ''] }),
-  mk('vodka 2026-12-15 20-15', 'vodka', 80000, 13380, 15.8e9, 't40.jpg', { favorite: true, markers: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => i * 1300) }),
+  { ...mk('vodka 2026-12-15 20-15', 'vodka', 80000, 13380, 15.8e9, 't40.jpg', { favorite: true, markers: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => i * 1300) }), modified: Math.round(now - 80000) },
   mk('vodka 2026-12-15 14-02', 'vodka', 110000, 2280, 2.7e9, 't50.jpg'),
 ];
 const trash = [
@@ -28,6 +29,7 @@ window.__TAURI__ = {
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
       get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
+      share_discord: null,
       audio_tracks: [],
       // Forme d'onde factice : bruit de fond, quelques pics.
       waveform: { peaks: Array.from({ length: 43200 }, (_, i) => Math.min(255, 110 + 50 * Math.sin(i / 700) + 40 * Math.random() + (i % 9000 < 40 ? 90 : 0)) | 0), auto: [1500, 3300] },
