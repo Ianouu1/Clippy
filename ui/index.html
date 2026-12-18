@@ -52,6 +52,30 @@
       <div class="grid" id="trash-grid"></div>
     </section>
 
+    <section id="session" class="view" hidden>
+      <div class="ttl">
+        <h1 id="ses-title"></h1><span class="m" id="ses-sub"></span>
+        <span class="grow"></span>
+        <span class="m sv-s" id="ses-left"></span>
+        <button class="btn" id="ses-keep"></button>
+        <button class="btn" id="ses-open">Ouvrir toute la session</button>
+        <button class="btn flat icon" id="ses-more" title="Plus : renommer, dossier, supprimer" aria-label="Plus d'actions"><i>&#xE712;</i></button>
+      </div>
+      <div class="sv-band" id="ses-band" title="Ouvrir l'éditeur à ce moment">
+        <canvas id="ses-wave"></canvas>
+        <div id="ses-marks"></div>
+        <div id="ses-clipped"></div>
+        <div class="sv-ruler mono" id="ses-ruler"></div>
+        <span class="sv-wait" id="ses-wait">Analyse du son…</span>
+      </div>
+      <div class="sv-hd">
+        <h2 id="ses-n"></h2><span class="m">repères posés à la touche et sons forts repérés tout seuls</span>
+        <span class="grow"></span>
+        <span class="sv-len"><span class="m sv-s">Durée d'un clip</span><span class="seg" id="ses-len"><button data-d="15">15 s</button><button data-d="30">30 s</button><button data-d="60">1 min</button></span></span>
+      </div>
+      <div class="sv-grid" id="ses-grid"></div>
+    </section>
+
     <section id="editor" class="view" hidden>
       <div class="ttl">
         <button class="btn flat icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>

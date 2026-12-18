@@ -409,3 +409,37 @@ dialog p { margin: 0 0 18px; }
 .legend { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; }
+/* ---------- Session en moments (#session) ---------- */
+.sv-s { font-size: 12px; white-space: nowrap; }
+/* En fenêtre étroite, c'est le sous-titre qui se coupe, pas le nom ni le délai d'effacement. */
+#ses-title { flex-shrink: 0; max-width: 45%; }
+#ses-left, #session .ttl .btn { flex: none; }
+.sv-len { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+#ses-keep.on { color: var(--mk); }
+.sv-band { position: relative; flex: none; height: 76px; cursor: pointer; }
+.sv-band canvas { position: absolute; left: 0; right: 0; top: 18px; width: 100%; height: 40px; background: var(--panel); border-radius: 3px; }
+.sv-band:hover canvas { outline: 1px solid var(--line2); }
+.sv-mk { position: absolute; top: 12px; height: 50px; width: 2px; margin-left: -1px; background: var(--mk); pointer-events: none; }
+.sv-mk.auto { background: var(--auto); }
+.sv-mk b { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); font: 600 10px var(--mono); color: var(--mk); }
+.sv-mk.auto b { color: var(--auto); }
+.sv-cl { position: absolute; top: 58px; height: 4px; min-width: 3px; background: var(--text); border-radius: 2px; pointer-events: none; }
+.sv-ruler { position: absolute; top: 62px; left: 0; right: 0; display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; pointer-events: none; }
+.sv-wait { position: absolute; left: 12px; top: 29px; color: var(--muted); font-size: 12px; pointer-events: none; }
+.sv-hd { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sv-hd h2 { font-size: 15px; }
+#ses-len button { padding: 3px 10px; font-size: 12px; }
+.sv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-content: start; }
+.sv-mo { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); min-width: 0; }
+.sv-mo .thumb { border-radius: 0; cursor: pointer; }
+.sv-mo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.badge.sv-k { top: 6px; left: 6px; background: var(--mk); color: #111; }
+.badge.sv-k.auto { background: var(--auto); }
+.sv-mo .r { display: flex; align-items: center; gap: 6px; padding: 8px 10px; min-height: 45px; }
+.sv-mo .r .btn { padding: 4px 10px; font-size: 12px; }
+.sv-mo.done { opacity: .6; }
+.sv-mo.done:hover { opacity: .85; }
+.sv-done { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-done b { color: var(--text); }
+.sv-done[data-clip] { cursor: pointer; }
+.sv-done[data-clip]:hover b { text-decoration: underline; }
