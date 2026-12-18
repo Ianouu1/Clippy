@@ -338,3 +338,10 @@ dialog p { margin: 0 0 18px; }
   .mklist { margin-left: 0; }
   .cfg .r { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
+
+/* Menu « ⋯ » (fonction menu() dans app.js) */
+.menu { position: fixed; z-index: 20; min-width: 180px; display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 12px 32px #000a; }
+.menu button { text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+.menu button:hover { background: var(--raise); }
+.menu button.danger { color: #ff8a8d; }
+.menu button.danger:hover { background: var(--rec); color: #fff; }

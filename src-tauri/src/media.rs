@@ -25,11 +25,13 @@ pub struct Meta {
     pub auto: Option<Vec<f64>>,
     /// Date de mise dans « Supprimés récemment » (secondes Unix), 0 = pas supprimé.
     pub deleted: u64,
+    /// Clip tiré d'une session : (date de fin de la session, début, fin dans la session), pour le ranger avec sa partie.
+    pub from: Option<(u64, f64, f64)>,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], auto: None, deleted: 0 }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], auto: None, deleted: 0, from: None }
     }
 }
 
@@ -49,6 +51,8 @@ pub struct Media {
     recording: bool,
     /// Repères qu'aucun clip ne couvre.
     unclipped: usize,
+    clipped: Vec<(f64, f64)>,
+    from: Option<(u64, f64, f64)>,
     deleted: u64,
 }
 
@@ -424,6 +428,12 @@ fn unclipped(markers: &[f64], clipped: &[(f64, f64)]) -> usize {
     markers.iter().filter(|&&t| !clipped.iter().any(|&(s, e)| t >= s - 1.0 && t <= e + 1.0)).count()
 }
 
+pub fn set_from(path: &Path, from: (u64, f64, f64)) {
+    let mut m = read_meta(path);
+    m.from = Some(from);
+    write_meta(path, &m);
+}
+
 pub fn add_clipped(path: &Path, ranges: &[(f64, f64)]) {
     let mut m = read_meta(path);
     m.clipped.extend_from_slice(ranges);
@@ -623,6 +633,8 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 duration: meta.duration,
                 thumb,
                 unclipped: unclipped(&meta.markers, &meta.clipped),
+                clipped: meta.clipped,
+                from: meta.from,
                 markers: meta.markers,
                 game: meta.game,
                 tracks: meta.tracks,

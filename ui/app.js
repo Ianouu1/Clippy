@@ -46,6 +46,46 @@ function ask(text, ok = 'Supprimer') {
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), { once: true }));
 }
 
+/* Menu « ⋯ » : menu(bouton, [[libellé, action, 'danger'?], ...]). Se ferme au clic ailleurs ou sur Échap. */
+const menuEl = document.createElement('div');
+menuEl.className = 'menu';
+menuEl.hidden = true;
+document.body.append(menuEl);
+function menu(anchor, items) {
+  menuEl.innerHTML = items.map(([l, , k], i) => `<button data-i="${i}" class="${k || ''}">${esc(l)}</button>`).join('');
+  menuEl.onclick = e => { const b = e.target.closest('button'); if (!b) return; menuEl.hidden = true; items[+b.dataset.i][1](); };
+  menuEl.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  menuEl.style.left = clamp(r.right - w, 4, innerWidth - w - 4) + 'px';
+  menuEl.style.top = (r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
+}
+document.addEventListener('pointerdown', e => { if (!menuEl.hidden && !menuEl.contains(e.target)) menuEl.hidden = true; }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') menuEl.hidden = true; });
+
+/* Images d'une vidéo sans toucher au lecteur : un second <video> caché, une image à la fois.
+   g = grabber(src) ; g.grab(t, w, h, vivant?) → ImageBitmap ou null ; g.close() lâche le fichier (renommer, supprimer). */
+function grabber(src) {
+  const v = document.createElement('video');
+  v.muted = true;
+  v.preload = 'auto';
+  v.src = src;
+  const ready = new Promise(r => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); });
+  let chain = Promise.resolve(), dead = false;
+  return {
+    grab(t, w, h, alive = () => true) {
+      return (chain = chain.then(async () => {
+        await ready;
+        if (dead || !alive() || v.error) return null;
+        v.currentTime = Math.max(0, Math.min(t, (v.duration || t) - 0.05));
+        await new Promise(r => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); });
+        if (dead || !alive()) return null;
+        return createImageBitmap(v, { resizeWidth: Math.round(w), resizeHeight: Math.round(h), resizeQuality: 'medium' });
+      }).catch(() => null));
+    },
+    close() { dead = true; v.removeAttribute('src'); v.load(); },
+  };
+}
+
 /* Suppression : une confirmation, et une seconde si des repères n'ont jamais été clippés. */
 async function confirmDelete(list) {
   const k = list.length, size = list.reduce((a, m) => a + m.size, 0);

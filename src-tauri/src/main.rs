@@ -141,6 +141,18 @@ async fn export_clip(
     })
     .await
     .map_err(|e| e.to_string())??;
+    // Chaque clip retient de quelle partie il vient (date de fin de la session, passage), pour être rangé avec elle.
+    let src_from = if session.starts_with(sh.cfg().sessions_dir()) {
+        std::fs::metadata(&session).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| (d.as_secs(), 0.0))
+    } else {
+        media::read_meta(&session).from.map(|(t, a, _)| (t, a))
+    };
+    if let Some((t, off)) = src_from {
+        for (i, p) in out.iter().enumerate().filter(|(_, p)| p.starts_with(sh.cfg().clips_dir())) {
+            let (s, e) = if out.len() == 1 { (done[0].0, done[done.len() - 1].1) } else { done[i] };
+            media::set_from(p, (t, off + s, off + e));
+        }
+    }
     media::add_clipped(&session, &done);
     let _ = app.emit("media-changed", ());
     Ok(out)
