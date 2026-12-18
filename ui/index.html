@@ -55,12 +55,11 @@
     <section id="editor" class="view" hidden>
       <div class="ttl">
         <button class="btn flat icon" id="ed-back" title="Retour"><i>&#xE72B;</i></button>
-        <h1 id="ed-title" title="Double-clic pour renommer"></h1><button class="btn flat icon" id="ed-ren" title="Renommer (F2)"><i>&#xE70F;</i></button><span class="m" id="ed-sub"></span>
+        <h1 id="ed-title" title="Double-clic pour renommer (F2)"></h1><span class="m" id="ed-sub"></span>
         <span class="grow"></span>
-        <button class="btn" id="ed-fav"></button>
+        <button class="btn flat icon" id="ed-fav" title="Favori"><i>&#xE734;</i></button>
         <button class="btn flat icon" id="help" title="Raccourcis (H)">?</button>
-        <button class="btn flat" id="ed-reveal">Dossier</button>
-        <button class="btn danger" id="ed-del">Supprimer</button>
+        <button class="btn flat icon" id="ed-more" title="Plus : renommer, dossier, supprimer"><i>&#xE712;</i></button>
       </div>
       <div class="player">
         <div class="pcol">
@@ -84,79 +83,74 @@
               <div class="crop" id="crop"><span data-c="nw"></span><span data-c="ne"></span><span data-c="sw"></span><span data-c="se"></span></div>
             </div>
           </div>
-          <div class="ctl">
-            <span class="m">Garder les</span>
+          <div class="ed-cut">
+            <label class="ed-tc"><span class="m">Début</span><input id="in-t" spellcheck="false" title="m:ss.d, Entrée pour valider"><button class="ed-tc-b" id="set-in" title="Début ici (I)">I</button></label>
+            <label class="ed-tc"><span class="m">Fin</span><input id="out-t" spellcheck="false" title="m:ss.d, Entrée pour valider"><button class="ed-tc-b" id="set-out" title="Fin ici (O)">O</button></label>
+            <span class="mono" id="sel-t"></span>
+            <button class="btn flat" id="loop-sel" title="Rejouer la sélection en boucle (R)">↻ Revoir</button>
+            <span class="grow"></span>
+            <span class="m">Les dernières</span>
             <span class="seg quick" id="quick" title="Sélectionne les N secondes avant la tête de lecture, puis les rejoue en boucle">
               <button data-q="15">15 s</button><button data-q="30">30 s</button><button data-q="60">1 min</button>
             </span>
-            <button class="btn" id="loop-sel" title="Rejouer la sélection en boucle (R)">↻ Revoir la sélection</button>
-            <span class="grow"></span>
-            <button class="btn" id="set-in" title="Début de la sélection ici (I)">[ Début</button>
-            <button class="btn" id="set-out" title="Fin de la sélection ici (O)">Fin ]</button>
-            <button class="btn" id="sel-reset" title="Toute la vidéo" hidden>Réinitialiser</button>
             <button class="btn" id="mk-add" title="Poser un repère ici (M)">+ Repère</button>
-            <button class="btn" id="snap" title="Image PNG sans perte, dans le dossier Captures (S)">Capture</button>
+            <button class="btn icon" id="snap" title="Capture PNG sans perte, dans le dossier Captures (S)"><i>&#xE722;</i></button>
+            <button class="btn icon" id="sel-reset" title="Réinitialiser : toute la vidéo, sans segments" hidden><i>&#xE7A7;</i></button>
           </div>
+          <div class="tlrow" id="tlrow">
+            <div class="tlside">
+              <div class="mknav">
+                <button class="btn icon" id="mk-prev" title="Repère précédent (P)">◀</button>
+                <span id="mk-n"></span>
+                <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
+                <button class="btn icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
+              </div>
+              <button class="btn flat" id="tl-split" title="Une ligne par source audio" hidden></button>
+              <div class="heads" id="tracks" hidden></div>
+            </div>
+            <div class="tl-scroll" id="tl-scroll" title="Ctrl+molette : zoom · molette : défiler">
+              <div class="tl" id="tl">
+                <canvas class="tl-film" id="tl-film"></canvas>
+                <canvas class="tl-wave" id="tl-wave"></canvas>
+                <canvas class="tl-lanes" id="tl-lanes"></canvas>
+                <div id="tl-segs"></div>
+                <div class="tl-range" id="tl-range"></div>
+                <div id="tl-marks"></div>
+                <div class="tl-h" data-h="in" id="h-in"></div>
+                <div class="tl-h" data-h="out" id="h-out"></div>
+                <div class="tl-ph" id="tl-ph"></div>
+              </div>
+            </div>
+          </div>
+          <div class="rows mklist" id="mk-list"></div>
         </div>
         <aside class="side">
-          <div class="grp">
-          <h4>Sélection</h4>
-          <div class="kv"><span>Début</span><b class="mono" id="in-t">0:00.0</b></div>
-          <div class="kv"><span>Fin</span><b class="mono" id="out-t">0:00.0</b></div>
-          <div class="kv"><span>Durée</span><b class="mono" id="sel-t">0:00.0</b></div>
-          </div><div class="grp">
-          <h4>Segments</h4>
-          <div class="rows" id="seg-list"></div>
-          <button class="btn" id="seg-add" title="Entrée">+ Ajouter la sélection</button>
-          <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
-          </div><div class="grp">
-          <h4>Cadre</h4>
-          <label class="chk"><input type="checkbox" id="crop-on"> Recadrer <span class="m mono" id="crop-info"></span></label>
-          <div class="seg" id="ratios">
-            <button data-r="0" class="on">Libre</button><button data-r="1.7778">16:9</button><button data-r="0.5625">9:16</button><button data-r="1">1:1</button><button data-r="0.8">4:5</button>
-          </div>
-          <h4>Format</h4>
-          <div class="seg" id="modes">
-            <label title="Sans réencodage : instantané, coupe sur l'image clé la plus proche, pas de recadrage"><input type="radio" name="mode" value="copy">Rapide</label>
-            <label title="H.264 : lisible partout (Discord, téléphones, réseaux)"><input type="radio" name="mode" value="h264" checked>Compatible</label>
-            <label title="AV1 : le fichier le plus petit, encodage plus long"><input type="radio" name="mode" value="av1">Léger</label>
-          </div>
-          <div class="seg" id="modes2">
-            <label title="H.264 sous 10 Mo, copié dans le presse-papiers : Ctrl+V dans Discord"><input type="radio" name="mode" value="discord">Discord</label>
-            <label title="Sans son, 15 images/s, dans Vidéos\Clippy\Captures, copié dans le presse-papiers"><input type="radio" name="mode" value="gif">GIF</label>
-          </div>
+          <h4>Nom</h4>
           <input id="clip-name" placeholder="Nom du clip" spellcheck="false">
-          <div class="exp-row"><button class="btn primary wide" id="export">Créer le clip</button><button class="btn" id="trim" title="Remplace ce clip par la sélection ; l'original va dans Supprimés récemment" hidden>Découper</button></div>
+          <h4>Format</h4>
+          <div class="ed-fmts" id="modes">
+            <label class="ed-fmt"><input type="radio" name="mode" value="copy"><b>Qualité d'origine</b><span class="sz" data-k="copy"></span><small>Instantané, sans perte · coupe à l'image clé près</small></label>
+            <label class="ed-fmt"><input type="radio" name="mode" value="h264" checked><b>Compatible</b><span class="sz"></span><small>MP4 lisible partout · plus lourd que l'original</small></label>
+            <label class="ed-fmt"><input type="radio" name="mode" value="av1"><b>Léger</b><span class="sz" data-k="av1"></span><small>AV1, même qualité que l'enregistrement</small></label>
+            <label class="ed-fmt"><input type="radio" name="mode" value="gif"><b>GIF</b><span class="sz"></span><small>Sans son, 15 images/s, copié</small></label>
           </div>
+          <div class="ed-opts">
+            <div class="ed-opt" id="crop-row"><span>Cadre <span class="m mono" id="crop-info"></span></span>
+              <div class="seg" id="ratios">
+                <button data-r="" class="on">Aucun</button><button data-r="0">Libre</button><button data-r="1.7778">16:9</button><button data-r="0.5625">9:16</button><button data-r="1">1:1</button><button data-r="0.8">4:5</button>
+              </div>
+            </div>
+            <div class="ed-opt"><span class="ed-kv"><span>Segments</span><button class="ed-link" id="seg-add" title="Entrée">+ ajouter la sélection</button></span>
+              <div class="rows" id="seg-list"></div>
+              <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
+            </div>
+          </div>
+          <button class="btn primary ed-go" id="export">Créer le clip</button>
+          <button class="btn flat ed-go" id="trim" title="Remplace ce clip par la sélection ; l'original va dans Supprimés récemment" hidden>Découper ce clip sur place</button>
         </aside>
       </div>
-      <div class="tlrow" id="tlrow">
-        <div class="tlside">
-        <div class="mknav">
-          <button class="btn icon" id="mk-prev" title="Repère précédent (P)">◀</button>
-          <span id="mk-n"></span>
-          <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
-          <button class="btn icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
-          <button class="btn icon" id="tl-split" title="Pistes audio" hidden><i>&#xE767;</i></button>
-        </div>
-        <div class="heads" id="tracks" hidden></div>
-        </div>
-        <div class="tl-scroll" id="tl-scroll" title="Ctrl+molette : zoom · molette : défiler">
-          <div class="tl" id="tl">
-            <div class="tl-track"></div>
-            <canvas class="tl-wave" id="tl-wave"></canvas>
-            <canvas class="tl-lanes" id="tl-lanes"></canvas>
-            <div id="tl-segs"></div>
-            <div class="tl-range" id="tl-range"></div>
-            <div id="tl-marks"></div>
-            <div class="tl-h" data-h="in" id="h-in"></div>
-            <div class="tl-h" data-h="out" id="h-out"></div>
-            <div class="tl-ph" id="tl-ph"></div>
-          </div>
-        </div>
-      </div>
-      <div class="rows mklist" id="mk-list"></div>
     </section>
+
 
     <section id="settings" class="view" hidden>
       <div class="ttl"><h1>Réglages</h1></div>

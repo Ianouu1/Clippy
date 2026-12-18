@@ -575,6 +575,8 @@ function openEditor(m) {
   setCrop(false);
   show('editor');
   V.src = convertFileSrc(m.path);
+  film.g = grabber(convertFileSrc(m.path));
+  drawFilm();
   drawMarks();
   drawRange();
   drawSegs();
@@ -603,12 +605,13 @@ const trColor = i => TR_COLORS[(i - 1) % TR_COLORS.length];
 const lanes = $('#tl-lanes');
 // Pistes réelles (ni « Tout » ni emplacement vide), dans l'ordre de la vidéo.
 const trIdx = () => (E.m?.tracks || []).flatMap((l, i) => (i && l ? [i] : []));
+/* Pistes séparées : repliées = l'onde grise du mélange ; dépliées = une ligne par source à la place du mélange. */
 function setSplit() {
   const on = !$('#tl-split').hidden && localStorage.split === '1';
   tl.classList.toggle('split', on);
   $('#tlrow').classList.toggle('split', on);
-  tl.style.setProperty('--n', on ? trIdx().length : 0);
-  $('#tl-split').classList.toggle('on', on);
+  $('#editor').style.setProperty('--n', on ? trIdx().length : 0); // la vidéo rapetisse d'autant (CSS)
+  $('#tl-split').textContent = `${trIdx().length} pistes ${on ? '▴' : '▾'}`;
 }
 $('#tl-split').addEventListener('click', () => { localStorage.split = localStorage.split === '1' ? '0' : '1'; setSplit(); drawWave(); });
 
@@ -630,34 +633,53 @@ function canvas(c) {
   c.height = Math.round(r.height * dpr);
   return [c.getContext('2d'), c.width, c.height, dpr];
 }
-/* Frise : le mélange en gris ; pistes dépliées, le mélange se colore par piste et chaque piste a sa ligne. */
+/* Frise : le mélange en gris (avec les volumes de chaque piste quand on les connaît) ; pistes dépliées, une ligne par piste à la place. */
 function drawWave() {
   const [g, W, H] = canvas(wave);
-  const ids = trIdx(), tw = E.tw && ids.every(i => E.tw[i]?.length) ? E.tw : null;
-  if (!W || !E.dur) return;
-  const split = tl.classList.contains('split');
-  if (!tw) {
-    if (E.peaks?.length) {
-      g.fillStyle = '#ecebe84d';
-      bins(E.peaks, W).forEach((v, x) => { const h = Math.max(1, v / 255 * H); g.fillRect(x, (H - h) / 2, 1, h); });
-    }
-  } else {
-    const bs = ids.map(i => bins(tw[i], W)), vol = ids.map(i => E.trVol[i]);
-    for (let x = 0; x < W; x++) {
-      const a = bs.map((b, k) => amp(b[x]) * vol[k]), sum = a.reduce((s, y) => s + y, 0);
-      const h = fromAmp(sum) * H;
-      if (h < 1) continue;
-      if (!split) { g.fillStyle = '#ecebe84d'; g.fillRect(x, (H - h) / 2, 1, h); continue; }
-      let y = (H - h) / 2;
-      a.forEach((y2, k) => {
-        if (!y2) return;
-        g.fillStyle = trColor(ids[k]) + 'b3';
-        g.fillRect(x, y, 1, h * y2 / sum);
-        y += h * y2 / sum;
-      });
-    }
-  }
+  const ids = trIdx(), tw = E.tw && ids.every(i => E.tw[i]?.length) ? E.tw : null, split = tl.classList.contains('split');
   drawLanes(tw, ids, split);
+  if (!W || !E.dur || split) return;
+  const bs = tw && ids.map(i => bins(tw[i], W)), pk = !tw && E.peaks?.length && bins(E.peaks, W);
+  if (!bs && !pk) return;
+  g.fillStyle = '#ecebe84d';
+  for (let x = 0; x < W; x++) {
+    const v = bs ? fromAmp(bs.reduce((s, b, k) => s + amp(b[x]) * E.trVol[ids[k]], 0)) : pk[x] / 255, h = Math.max(1, v * H);
+    g.fillRect(x, (H - h) / 2, 1, h);
+  }
+}
+
+/* Bande d'images au-dessus de l'onde : vignettes 16:9 sur toute la largeur de la frise, prises par un second
+   <video> (grabber) sans toucher au lecteur. Une vignette déjà prise dont le temps tombe dans la case resert
+   (zoom, défilement) ; les cases visibles d'abord ; chaque nouveau dessin annule la génération précédente. */
+const film = { el: $('#tl-film'), g: null, cache: new Map(), gen: 0, timer: 0 };
+async function drawFilm() {
+  const gen = ++film.gen, [g, W, H] = canvas(film.el);
+  if (!W || !H || !E.dur || !film.g) return;
+  const tw = Math.round(H * 16 / 9), per = E.dur * tw / W, n = Math.ceil(W / tw), have = [...film.cache.keys()], todo = [];
+  for (let k = 0; k < n; k++) {
+    const t = have.find(x => x >= k * per && x < (k + 1) * per);
+    if (t != null) g.drawImage(film.cache.get(t), k * tw, 0, tw, H);
+    else todo.push(k);
+  }
+  const mid = (tlScroll.scrollLeft + tlScroll.clientWidth / 2) / (tl.offsetWidth || 1) * W;
+  todo.sort((a, b) => Math.abs((a + 0.5) * tw - mid) - Math.abs((b + 0.5) * tw - mid));
+  const G = film.g, alive = () => gen === film.gen;
+  for (const k of todo) {
+    const t = Math.min((k + 0.5) * per, E.dur - 0.05), bm = await G.grab(t, tw, H, alive);
+    if (!bm || film.g !== G) return; // annulé, éditeur fermé ou vidéo illisible
+    film.cache.set(t, bm);
+    if (alive()) g.drawImage(bm, k * tw, 0, tw, H);
+  }
+}
+// Zoom (Ctrl+molette) et défilement : on redessine une fois le geste fini.
+const filmLater = () => { clearTimeout(film.timer); film.timer = setTimeout(drawFilm, 120); };
+new ResizeObserver(filmLater).observe(film.el);
+function closeFilm() {
+  film.gen++;
+  film.g?.close(); // sinon Windows refuse de renommer ou supprimer le fichier
+  film.g = null;
+  for (const b of film.cache.values()) b.close();
+  film.cache.clear();
 }
 function drawLanes(tw, ids, split) {
   const [g, W, , dpr] = canvas(lanes);
@@ -684,6 +706,7 @@ function closeEditor() {
   V.pause();
   V.removeAttribute('src');
   V.load(); // frees the decoder
+  closeFilm();
   for (const a of E.aud) if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
   E.aud = [];
   V.muted = false;
@@ -726,9 +749,13 @@ function renameOpen() {
   });
   inp.addEventListener('blur', () => finish(true));
 }
-$('#ed-ren').addEventListener('click', renameOpen);
 $('#ed-title').addEventListener('dblclick', renameOpen);
-const drawFav = () => { $('#ed-fav').textContent = E.m?.favorite ? '★ Favori' : '☆ Favori'; $('#ed-fav').classList.toggle('on', !!E.m?.favorite); };
+const drawFav = () => {
+  const on = !!E.m?.favorite;
+  $('#ed-fav i').textContent = on ? '\uE735' : '\uE734';
+  $('#ed-fav').classList.toggle('fav', on);
+  $('#ed-fav').title = on ? 'Retirer des favoris' : 'Favori';
+};
 $('#ed-fav').addEventListener('click', async () => {
   const m = E.m;
   if (!m || await call('set_favorite', { path: m.path, on: !m.favorite }) === undefined) return;
@@ -736,21 +763,46 @@ $('#ed-fav').addEventListener('click', async () => {
   drawFav();
   renderSide();
 });
-$('#ed-reveal').addEventListener('click', () => E.m && call('reveal', { path: E.m.path }));
-$('#ed-del').addEventListener('click', async () => {
+async function deleteOpen() {
   const m = E.m;
   if (!m || !await confirmDelete([m])) return;
   show(S.list); // libère le fichier avant de le supprimer
   if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
-});
-$('#set-in').addEventListener('click', () => { E.inT = Math.min(V.currentTime, E.outT - 0.1); drawRange(); });
-$('#set-out').addEventListener('click', () => { E.outT = Math.max(V.currentTime, E.inT + 0.1); drawRange(); });
+}
+$('#ed-more').addEventListener('click', e => menu(e.currentTarget, [
+  ['Renommer', renameOpen],
+  ['Ouvrir le dossier', () => E.m && call('reveal', { path: E.m.path })],
+  ['Supprimer', deleteOpen, 'danger'],
+]));
+// Début / Fin : boutons « ici » et champs au clavier (m:ss.d ou h:mm:ss.d, ou des secondes ; Entrée pour valider).
+const setIn = t => { E.inT = clamp(t, 0, E.outT - 0.1); drawRange(); };
+const setOut = t => { E.outT = clamp(t, E.inT + 0.1, E.dur); drawRange(); };
+$('#set-in').addEventListener('click', e => { e.preventDefault(); setIn(V.currentTime); });
+$('#set-out').addEventListener('click', e => { e.preventDefault(); setOut(V.currentTime); });
+const parseT = s => {
+  const p = s.trim().replace(',', '.').split(':');
+  return p.length <= 3 && p.every(x => /^\d+(\.\d*)?$/.test(x)) ? p.reduce((a, x) => a * 60 + +x, 0) : NaN;
+};
+for (const [id, set] of [['#in-t', setIn], ['#out-t', setOut]]) {
+  const inp = $(id);
+  // Au focus tout est sélectionné, la frappe remplace le temps (le mouseup du clic ne doit pas défaire la sélection).
+  let fresh = false;
+  inp.addEventListener('focus', () => { inp.select(); fresh = true; });
+  inp.addEventListener('mouseup', e => { if (fresh) e.preventDefault(); fresh = false; });
+  inp.addEventListener('change', () => { const t = parseT(inp.value); if (Number.isFinite(t)) set(t); else drawRange(); });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') inp.blur(); // « change » applique la valeur
+    else if (e.key === 'Escape') { e.stopPropagation(); inp.value = fmtT(id === '#in-t' ? E.inT : E.outT); inp.blur(); } // avant blur, sinon « change » appliquerait la frappe
+  });
+  inp.addEventListener('blur', () => setTimeout(drawRange)); // valeur illisible ou inchangée : on réaffiche la vraie
+}
 
 V.addEventListener('loadedmetadata', () => {
   if (Number.isFinite(V.duration) && V.duration > 0) {
     E.dur = V.duration;
     if (E.outT <= E.inT || E.outT > E.dur) E.outT = E.dur;
   }
+  filmLater();
   drawMarks();
   drawRange();
   drawSegs();
@@ -898,26 +950,29 @@ function drawHead() {
 }
 
 function drawRange() {
-  $('#sel-reset').hidden = E.inT <= 0 && E.outT >= E.dur;
+  $('#sel-reset').hidden = E.inT <= 0 && E.outT >= E.dur && !E.segs.length;
   const r = $('#tl-range');
   r.style.left = pct(E.inT);
   r.style.width = (E.dur ? (E.outT - E.inT) / E.dur * 100 : 0) + '%';
   $('#h-in').style.left = pct(E.inT);
   $('#h-out').style.left = pct(E.outT);
-  $('#in-t').textContent = fmtT(E.inT);
-  $('#out-t').textContent = fmtT(E.outT);
-  $('#sel-t').textContent = fmtT(E.outT - E.inT);
+  for (const [id, t] of [['#in-t', E.inT], ['#out-t', E.outT]]) {
+    $(id).style.width = fmtT(E.dur).length + 0.5 + 'ch'; // h:mm:ss.d tient sur une session longue
+    if (document.activeElement !== $(id)) $(id).value = fmtT(t);
+  }
+  $('#sel-t').textContent = '= ' + fmtT(E.outT - E.inT);
   r.dataset.d = fmtDur(E.outT - E.inT);
   const hs = $('#hud-sel');
   hs.style.left = pct(E.inT);
   hs.style.width = (E.dur ? (E.outT - E.inT) / E.dur * 100 : 0) + '%';
+  drawOut();
 }
 
 /* Revoir la sélection en boucle (aperçu avant de créer le clip, comme Medal). */
 function setLoop(on) {
   E.loopSel = on;
   $('#loop-sel').classList.toggle('on', on);
-  $('#loop-sel').textContent = on ? '■ Arrêter la boucle' : '↻ Revoir la sélection';
+  $('#loop-sel').textContent = on ? '■ Arrêter' : '↻ Revoir';
   if (on) { V.currentTime = E.inT; V.play().catch(() => {}); }
 }
 $('#loop-sel').addEventListener('click', () => setLoop(!E.loopSel));
@@ -938,14 +993,16 @@ function drawMarks() {
   hb.replaceChildren();
   $('#mk-n').textContent = ms.length ? plural(ms.length, 'repère') : 'aucun repère';
   $('#mk-n').title = na ? `${n} posé${n > 1 ? 's' : ''}, ${na} automatique${na > 1 ? 's' : ''} (pics de son, en bleu)` : '';
-  $('#mk-list').innerHTML = ms.map(({ t, a }, i) => `<div class="row${a ? ' auto' : ''}" data-i="${i}"${a ? ' title="Repère automatique : pic de son"' : ''}><span>${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
+  $('#mk-list').innerHTML = ms.map(({ t, a }, i) => `<div class="row${a ? ' auto' : ''}" data-i="${i}"${a ? ' title="Repère automatique : pic de son"' : ''}><span><b>${i + 1}</b> ${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
   E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
-  for (const { t, a } of ms) {
+  // Numérotés sur la frise dans le même ordre que la liste dessous (jaune = posé, bleu = automatique).
+  for (const [i, { t, a }] of ms.entries()) {
     const b = document.createElement('button');
     b.className = a ? 'mk auto' : 'mk';
     b.dataset.t = t;
-    b.title = `${a ? 'Pic de son' : 'Repère'} à ${fmtDur(t)}`;
+    b.dataset.n = i + 1;
+    b.title = `${i + 1}. ${a ? 'Pic de son' : 'Repère'} à ${fmtDur(t)}`;
     b.style.left = pct(t); // CSSOM, allowed by the strict CSP (inline style attributes are not)
     box.append(b);
     const d = b.cloneNode();
@@ -1008,8 +1065,18 @@ function drawSegs() {
     box.append(d);
   }
   $('#merge-row').hidden = n < 2;
-  $('#trim').hidden = S.list !== 'clips' || n > 1 || !['copy', 'h264', 'av1'].includes(mode());
-  $('#export').textContent = n < 2 ? (mode() === 'discord' ? 'Copier pour Discord' : 'Créer le clip') : $('#merge').checked ? `Créer 1 clip (${n} segments)` : `Créer ${n} clips`;
+  drawRange(); // Réinitialiser, bouton et tailles dépendent aussi des segments
+}
+/* Bouton principal et tailles estimées : durée de la sélection, ou des segments.
+   Seuls « Qualité d'origine » et « Léger » ont une taille honnête (≈ débit de la source × durée) ;
+   « Compatible » (H.264 cq 21) dépasse la source d'un facteur inconnu, le GIF dépend trop de l'image. */
+function drawOut() {
+  const n = E.segs.length, d = n ? E.segs.reduce((s, [a, b]) => s + b - a, 0) : E.outT - E.inT;
+  const rate = E.m?.duration ? E.m.size / E.m.duration : 0;
+  for (const el of document.querySelectorAll('#modes .sz[data-k]')) el.textContent = rate && d > 0 ? '~' + fmtSize(rate * d) : '';
+  $('#trim').hidden = S.list !== 'clips' || n > 1 || mode() === 'gif';
+  $('#export').textContent = n < 2 ? `Créer le ${mode() === 'gif' ? 'GIF' : 'clip'} · ${fmtDur(d)}`
+    : $('#merge').checked ? `Créer 1 clip · ${fmtDur(d)}` : `Créer ${n} clips · ${fmtDur(d)}`;
 }
 function addSeg() {
   if (E.outT - E.inT < 0.1) return;
@@ -1041,6 +1108,7 @@ function setZoom(z, x) {
   tl.style.width = tlZoom * 100 + '%';
   tlScroll.scrollLeft = at * tl.offsetWidth - x;
   $('#tl-fit').hidden = tlZoom <= 1;
+  tlScroll.classList.toggle('zoomed', tlZoom > 1);
 }
 $('#tl-fit').addEventListener('click', () => setZoom(1, 0));
 tlScroll.addEventListener('wheel', e => {
@@ -1049,6 +1117,7 @@ tlScroll.addEventListener('wheel', e => {
   if (!e.ctrlKey) { tlScroll.scrollLeft += e.deltaX || e.deltaY; return; }
   setZoom(tlZoom * Math.exp(-e.deltaY / 300), e.clientX - tlScroll.getBoundingClientRect().left);
 }, { passive: false });
+tlScroll.addEventListener('scroll', filmLater, { passive: true }); // vignettes nouvellement visibles d'abord
 // Zoomé : la frise suit la tête de lecture quand elle sort de la zone visible.
 function followHead() {
   if (tlZoom <= 1 || E.drag) return;
@@ -1203,19 +1272,19 @@ function fitRatio() {
 
 function setCrop(on) {
   E.cropOn = on && !!V.videoWidth && mode() !== 'copy';
-  $('#crop-on').checked = E.cropOn;
+  // Cadre en un seul sélecteur : « Aucun » (data-r vide) ou le format du recadrage.
+  for (const x of $('#ratios').children) x.classList.toggle('on', x.dataset.r === (E.cropOn ? String(E.ratio) : ''));
   ov.hidden = !E.cropOn;
   if (!E.cropOn) { $('#crop-info').textContent = ''; return; }
   fitRatio();
   layoutOv();
   drawCrop();
 }
-$('#crop-on').addEventListener('change', e => setCrop(e.target.checked));
 
 $('#ratios').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  for (const x of $('#ratios').children) x.classList.toggle('on', x === b);
+  if (b.dataset.r === '') return setCrop(false);
   E.ratio = +b.dataset.r;
   E.crop = null;
   setCrop(true);
@@ -1254,14 +1323,15 @@ for (const ev of ['pointerup', 'pointercancel']) cropEl.addEventListener(ev, () 
 const mode = () => $('input[name="mode"]:checked').value;
 const onMode = () => {
   const copy = mode() === 'copy';
-  $('#crop-on').disabled = copy;
-  $('#ratios').classList.toggle('off', copy);
+  localStorage.mode = mode(); // dernier format choisi, repris à l'ouverture
+  $('#crop-row').classList.toggle('off', copy);
+  $('#crop-row').title = copy ? 'Pas de recadrage en qualité d\'origine' : '';
   $('#tracks').classList.toggle('off', copy || mode() === 'gif');
   if (copy) setCrop(false);
   drawSegs();
 };
 $('#modes').addEventListener('change', onMode);
-$('#modes2').addEventListener('change', onMode);
+{ const r = $(`#modes input[value="${localStorage.mode}"]`); if (r) r.checked = true; onMode(); }
 
 function exportArgs(m) {
   const n = E.segs.length;
@@ -1295,7 +1365,7 @@ $('#export').addEventListener('click', async e => {
   if (out) {
     const k = out.length, s = k > 1 ? 's' : '', md = mode();
     // Un seul fichier tient dans le presse-papiers : le dernier créé.
-    toast(md === 'gif' ? 'GIF copié : Ctrl+V pour le coller' : md === 'discord' ? `Copié${k > 1 ? ' (le dernier)' : ''} : Ctrl+V dans Discord` : `${k} clip${s} créé${s}`);
+    toast(md === 'gif' ? 'GIF copié : Ctrl+V pour le coller' : `${k} clip${s} créé${s}`);
     loadMedia();
   }
 });

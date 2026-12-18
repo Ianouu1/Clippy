@@ -23,7 +23,8 @@ const trash = [
 const MODE = location.hash.slice(1);
 window.__TAURI__ = {
   core: {
-    convertFileSrc: p => p,
+    // Éditeur : une vraie vidéo si elle existe, pour voir la bande d'images.
+    convertFileSrc: p => /^(editor|pistes)/.test(location.hash.slice(1)) ? 'file:///C:/Users/moi/Videos/Clippy/Sessions/TEST.webm' : p,
     invoke: async (cmd) => ({
       list_media: { clips, sessions, trash },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
@@ -31,6 +32,7 @@ window.__TAURI__ = {
       list_mics: [],
       share_discord: null,
       audio_tracks: [],
+      track_waves: [[], ...[1, 2, 3, 4].map(k => Array.from({ length: 43540 }, (_, i) => Math.max(0, Math.min(255, 90 + 60 * Math.sin(i / (300 * k)) + 50 * Math.random())) | 0))],
       // Forme d'onde factice : bruit de fond, quelques pics.
       waveform: { peaks: Array.from({ length: 43200 }, (_, i) => Math.min(255, 110 + 50 * Math.sin(i / 700) + 40 * Math.random() + (i % 9000 < 40 ? 90 : 0)) | 0), auto: [1500, 3300] },
     })[cmd],
@@ -44,6 +46,7 @@ addEventListener('error', e => e.stopImmediatePropagation(), true);
 const [MODE0, OPT] = MODE.split('+');
 if (OPT === 'replie') document.addEventListener('DOMContentLoaded', () => document.body.classList.add('replie'));
 if (OPT === 'ouvert') document.addEventListener('DOMContentLoaded', () => document.body.classList.add('ouvert'));
+const edDel = () => { document.getElementById('ed-more').click(); document.querySelector('.menu .danger').click(); };
 const go = v => document.querySelector(`[data-view=${v}]`).click();
 const later = (f, t = 300) => setTimeout(f, t);
 const poster = () => later(() => { const v = document.getElementById('video'); v.poster = document.querySelector('.s.on img')?.getAttribute('src') || 't10.jpg'; }, 150);
@@ -52,9 +55,11 @@ if (MODE0 === 'settings') later(() => go('settings'));
 if (MODE0 === 'stockage') later(() => { go('settings'); later(() => document.getElementById('s-store').scrollIntoView()); });
 if (MODE0 === 'sessions') later(() => { go('sessions'); poster(); });
 if (MODE0 === 'grille') later(() => { go('sessions'); later(() => document.querySelector('[data-all]').click(), 100); });
-if (MODE0 === 'confirm') later(() => { go('sessions'); later(() => document.getElementById('ed-del').click()); });
-if (MODE0 === 'confirm2') later(() => { go('sessions'); later(() => { document.getElementById('ed-del').click(); later(() => document.querySelector('#modal [value=ok]').click(), 100); }); });
+if (MODE0 === 'confirm') later(() => { go('sessions'); later(() => edDel()); });
+if (MODE0 === 'confirm2') later(() => { go('sessions'); later(() => { edDel(); later(() => document.querySelector('#modal [value=ok]').click(), 100); }); });
 if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
 if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });
 if (MODE0 === 'trash') later(() => document.querySelector('[data-trash]').click());
 if (MODE0 === 'purge') later(() => { document.querySelector('[data-trash]').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });
+// Pistes séparées : session à 4 sources ouverte depuis le volet ; pistes2 = dépliées.
+if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => document.querySelectorAll('.s[data-open]')[1]?.click(), 100); }); }
