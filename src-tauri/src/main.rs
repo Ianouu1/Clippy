@@ -166,8 +166,8 @@ fn set_favorite(app: AppHandle, sh: Sh, path: PathBuf, on: bool) -> Result<(), S
 }
 
 #[tauri::command]
-fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>, auto: Option<Vec<f64>>) -> Result<(), String> {
-    media::set_markers(&owned(&sh, &path)?, markers, auto);
+fn set_markers(sh: Sh, path: PathBuf, markers: Vec<f64>) -> Result<(), String> {
+    media::set_markers(&owned(&sh, &path)?, markers);
     Ok(())
 }
 
@@ -185,20 +185,11 @@ async fn audio_tracks(sh: Sh<'_>, path: PathBuf) -> Result<Vec<Track>, String> {
     Ok(t.into_iter().map(|(label, path)| Track { label, path }).collect())
 }
 
-#[derive(serde::Serialize)]
-struct Wave {
-    peaks: Vec<u8>,
-    auto: Vec<f64>,
-}
-
-/// Forme d'onde (10 valeurs par seconde) et repères automatiques (sessions seulement).
+/// Forme d'onde, 10 valeurs par seconde.
 #[tauri::command]
-async fn waveform(sh: Sh<'_>, path: PathBuf) -> Result<Wave, String> {
-    let path = owned(&sh, &path)?;
-    let cfg = sh.cfg();
-    let session = path.starts_with(cfg.sessions_dir());
-    let (peaks, auto) = tauri::async_runtime::spawn_blocking(move || media::waveform(&cfg, &path)).await.map_err(|e| e.to_string())??;
-    Ok(Wave { peaks, auto: if session { auto } else { vec![] } })
+async fn waveform(sh: Sh<'_>, path: PathBuf) -> Result<Vec<u8>, String> {
+    let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
+    tauri::async_runtime::spawn_blocking(move || media::waveform(&cfg, &path)).await.map_err(|e| e.to_string())?
 }
 
 /// Forme d'onde de chaque piste audio, pour les afficher séparément sous la frise.

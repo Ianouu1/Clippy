@@ -21,8 +21,6 @@ pub struct Meta {
     pub favorite: bool,
     /// Passages de la session déjà transformés en clips (début, fin), pour repérer les repères oubliés.
     pub clipped: Vec<(f64, f64)>,
-    /// Repères automatiques (pics de son), calculés à la première ouverture dans l'éditeur.
-    pub auto: Option<Vec<f64>>,
     /// Date de mise dans « Supprimés récemment » (secondes Unix), 0 = pas supprimé.
     pub deleted: u64,
     /// Clip tiré d'une session : (date de fin de la session, début, fin dans la session), pour le ranger avec sa partie.
@@ -31,7 +29,7 @@ pub struct Meta {
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], auto: None, deleted: 0, from: None }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None }
     }
 }
 
@@ -353,6 +351,8 @@ pub fn repair(cfg: &Config, path: &Path) {
     c.arg("-i").arg(path).args(["-map", "0", "-c", "copy"]).arg(&tmp);
     c.creation_flags(NO_WINDOW | 0x4000);
     if run(c).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+        // Pistes séparées écrites pendant la partie : coupées net elles aussi, refaites depuis la vidéo réparée.
+        (0..8).for_each(|i| drop(std::fs::remove_file(side(path, &format!("a{i}.webm")))));
         let mut m = read_meta(path);
         m.duration = probe_duration(cfg, path).unwrap_or(m.duration);
         if m.tracks.is_empty() {
@@ -391,28 +391,126 @@ pub fn repair_all(cfg: &Config) -> usize {
     todo.len()
 }
 
-/// Pistes audio séparées pour l'aperçu de l'éditeur (copie sans réencodage, mise en cache).
+/// Niveau (0-255 = -60…0 dB) d'une moyenne des carrés d'échantillons entre -1 et 1.
+pub fn level(mean_sq: f64) -> u8 {
+    let d = 10.0 * mean_sq.max(1e-10).log10();
+    ((d + 60.0).clamp(0.0, 60.0) / 60.0 * 255.0) as u8
+}
+
+/// Caches de l'onde : `.wave2` (piste 0) et `.tracks` (une onde par piste, vide pour la 0 et les inutilisées).
+fn write_levels(path: &Path, mut lv: Vec<Vec<u8>>, labels: &[String]) {
+    let _ = std::fs::write(side(path, "wave2"), lv.first().cloned().unwrap_or_default());
+    if labels.len() > 1 {
+        lv.resize(labels.len(), vec![]);
+        lv[0].clear();
+        lv.iter_mut().zip(labels).filter(|(_, l)| l.is_empty()).for_each(|(v, _)| v.clear());
+        let _ = std::fs::write(side(path, "tracks"), serde_json::to_vec(&lv).unwrap_or_default());
+    }
+}
+
+/// Fin d'enregistrement : niveaux mesurés pendant la partie, pistes séparées d'applis jamais attribuées effacées.
+pub fn save_levels(path: &Path, lv: Vec<Vec<u8>>) {
+    let labels = read_meta(path).tracks;
+    for (i, l) in labels.iter().enumerate().skip(1) {
+        if l.is_empty() {
+            let _ = std::fs::remove_file(side(path, &format!("a{i}.webm")));
+        }
+    }
+    write_levels(path, lv, &labels);
+}
+
+/// Onde de chaque piste et pistes séparées (copie sans réencodage), pour les vidéos qui ne les ont pas encore :
+/// les sessions enregistrées depuis le 18/12/2026 les ont dès la fin de la partie.
+fn prepare_audio(cfg: &Config, path: &Path) -> Result<(), String> {
+    // Éditeur et vue Session demandent la même chose en même temps : un seul calcul, l'autre trouve le cache.
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let labels = read_meta(path).tracks;
+    let multi = labels.len() > 1;
+    let used: Vec<usize> = (0..labels.len().max(1)).filter(|&i| i == 0 || !labels[i].is_empty()).collect();
+    let need = !side(path, "wave2").exists() || (multi && !side(path, "tracks").exists());
+    let a = |i: usize| side(path, &format!("a{i}.webm"));
+    // Une seule lecture de la vidéo, sans décodage ; la piste 0 seulement le temps de calculer son onde.
+    let copies: Vec<usize> = if multi { used.iter().copied().filter(|&i| (i > 0 || need) && !a(i).exists()).collect() } else { vec![] };
+    if !copies.is_empty() {
+        let tmp = |i: usize| side(path, &format!("a{i}.tmp.webm"));
+        let mut c = ffmpeg(cfg);
+        c.arg("-i").arg(path);
+        for &i in &copies {
+            c.args(["-map", &format!("0:a:{i}"), "-c", "copy"]).arg(tmp(i));
+        }
+        let ok = run(c).is_ok();
+        for &i in &copies {
+            if !(ok && std::fs::rename(tmp(i), a(i)).is_ok()) {
+                let _ = std::fs::remove_file(tmp(i));
+            }
+        }
+    }
+    if !need {
+        return Ok(());
+    }
+    // Le décodage Opus fait tout le temps (~40 s par piste pour 3 h de partie) : une piste par cœur.
+    let lv: Vec<Vec<u8>> = std::thread::scope(|sc| {
+        let jobs: Vec<_> = used.iter().map(|&i| sc.spawn(move || levels_of(cfg, &if multi { a(i) } else { path.to_path_buf() }))).collect();
+        jobs.into_iter().map(|j| j.join().unwrap_or_default()).collect()
+    });
+    if multi {
+        let _ = std::fs::remove_file(a(0));
+    }
+    if lv[0].is_empty() {
+        return Err("Pas de son".into());
+    }
+    let mut all = vec![vec![]; labels.len().max(1)];
+    for (v, &i) in lv.into_iter().zip(&used) {
+        all[i] = v;
+    }
+    write_levels(path, all, &labels);
+    Ok(())
+}
+
+/// Niveau par dixième de seconde de la première piste audio d'un fichier (vide si illisible).
+fn levels_of(cfg: &Config, src: &Path) -> Vec<u8> {
+    use std::io::Read;
+    const BUCKET: usize = 400; // à 4 kHz
+    let mut c = ffmpeg(cfg);
+    // Rééchantillonnage le plus simple : seul le niveau compte, et il ne coûte alors plus rien.
+    c.arg("-i").arg(src).args(["-map", "0:a:0", "-af", "aresample=4000:filter_size=1:phase_shift=0", "-ac", "1", "-f", "s16le", "-"]);
+    let Ok(mut child) = c.stdout(Stdio::piped()).spawn() else { return vec![] };
+    let (mut out, mut e, mut n) = (vec![], 0f64, 0usize);
+    let (mut buf, mut odd) = (vec![0u8; 64 * 1024], None);
+    if let Some(mut pipe) = child.stdout.take() {
+        while let Ok(got @ 1..) = pipe.read(&mut buf) {
+            for &b in &buf[..got] {
+                let Some(lo) = odd.take() else { odd = Some(b); continue };
+                let x = i16::from_le_bytes([lo, b]) as f64 / 32768.0;
+                e += x * x;
+                n += 1;
+                if n == BUCKET {
+                    out.push(level(e / BUCKET as f64));
+                    (e, n) = (0.0, 0);
+                }
+            }
+        }
+    }
+    let _ = child.wait();
+    out
+}
+
+/// Pistes audio séparées pour l'aperçu de l'éditeur.
 /// Une entrée par piste du fichier ; None pour une piste d'appli jamais attribuée (silence).
 pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, Option<PathBuf>)> {
     let labels = read_meta(path).tracks;
     if labels.len() <= 1 {
         return vec![];
     }
+    let _ = prepare_audio(cfg, path);
     labels
         .into_iter()
         .enumerate()
         .map(|(i, label)| {
-            if label.is_empty() {
-                return (label, None);
-            }
-            let out = side(path, &format!("a{i}.webm"));
-            let ok = out.exists() || {
-                let tmp = side(path, &format!("a{i}.tmp.webm"));
-                let mut c = ffmpeg(cfg);
-                c.arg("-i").arg(path).args(["-map", &format!("0:a:{i}"), "-c", "copy", "-vn"]).arg(&tmp);
-                run(c).is_ok() && std::fs::rename(&tmp, &out).is_ok()
-            };
-            (label, ok.then_some(out))
+            let p = side(path, &format!("a{i}.webm"));
+            let ok = i > 0 && !label.is_empty() && p.exists();
+            (label, ok.then_some(p))
         })
         .collect()
 }
@@ -446,170 +544,27 @@ fn clean_times(mut v: Vec<f64>) -> Vec<f64> {
     v
 }
 
-pub fn set_markers(path: &Path, markers: Vec<f64>, auto: Option<Vec<f64>>) {
+pub fn set_markers(path: &Path, markers: Vec<f64>) {
     let mut m = read_meta(path);
     m.markers = clean_times(markers);
-    if let Some(a) = auto {
-        m.auto = Some(clean_times(a));
-    }
     write_meta(path, &m);
 }
 
-/// Niveau sonore (dB) par dixième de seconde : piste « Tout » pour la forme d'onde,
-/// et piste « Micro » pour les repères automatiques (les cris), sinon « Tout » aussi.
-/// Mis en cache : `.wave` (forme d'onde) et `auto` dans les métadonnées.
-pub fn waveform(cfg: &Config, path: &Path) -> Result<(Vec<u8>, Vec<f64>), String> {
-    use std::io::Read;
-    // « wave2 » : règle des repères auto changée le 17/12/2026, les anciens caches sont recalculés.
-    let cache = side(path, "wave2");
-    let mut meta = read_meta(path);
-    if let (Ok(peaks), Some(auto)) = (std::fs::read(&cache), meta.auto.clone()) {
-        return Ok((peaks, auto));
-    }
-    const RATE: usize = 4000;
-    const BUCKET: usize = RATE / 10;
-    let mic = meta.tracks.iter().position(|l| l == "Micro");
-    let graph = match mic {
-        Some(i) => format!("[0:a:0][0:a:{i}]amerge=inputs=2,pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c2+0.5*c3[o]"),
-        None => "[0:a:0]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1[o]".into(),
-    };
-    let mut c = ffmpeg(cfg);
-    c.arg("-i").arg(path).args(["-filter_complex", &graph, "-map", "[o]", "-ar", &RATE.to_string(), "-f", "s16le", "-"]);
-    let mut child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg introuvable : {e}"))?;
-    let mut out = child.stdout.take().ok_or("ffmpeg")?;
-    let (mut all, mut voice) = (vec![], vec![]);
-    let (mut e0, mut e1, mut n) = (0.0f64, 0.0f64, 0usize);
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut rest: Vec<u8> = vec![];
-    let db = |e: f64| (10.0 * (e / BUCKET as f64 / (32768.0 * 32768.0)).max(1e-10).log10()) as f32;
-    loop {
-        let k = out.read(&mut buf).map_err(|e| e.to_string())?;
-        if k == 0 {
-            break;
-        }
-        rest.extend_from_slice(&buf[..k]);
-        let whole = rest.len() / 4 * 4;
-        for f in rest[..whole].chunks_exact(4) {
-            let (a, b) = (i16::from_le_bytes([f[0], f[1]]) as f64, i16::from_le_bytes([f[2], f[3]]) as f64);
-            e0 += a * a;
-            e1 += b * b;
-            n += 1;
-            if n == BUCKET {
-                all.push(db(e0));
-                voice.push(db(e1));
-                (e0, e1, n) = (0.0, 0.0, 0);
-            }
-        }
-        rest.drain(..whole);
-    }
-    let _ = child.wait();
-    if all.is_empty() {
-        return Err("Pas de son".into());
-    }
-    // Repères auto calculés une seule fois : seule la forme d'onde est refaite, les repères supprimés ne reviennent pas.
-    // Rien au micro (muet, ou pas de cri) : pics du son de la partie.
-    let auto = meta.auto.clone().unwrap_or_else(|| Some(auto_markers(&voice)).filter(|a| !a.is_empty()).unwrap_or_else(|| auto_markers(&all)));
-    let peaks: Vec<u8> = all.iter().map(|&d| ((d + 60.0).clamp(0.0, 60.0) / 60.0 * 255.0) as u8).collect();
-    let _ = std::fs::write(&cache, &peaks);
-    meta.auto = Some(auto.clone());
-    write_meta(path, &meta);
-    Ok((peaks, auto))
+/// Forme d'onde de la piste « Tout » : 0-255 = -60…0 dB par dixième de seconde.
+pub fn waveform(cfg: &Config, path: &Path) -> Result<Vec<u8>, String> {
+    prepare_audio(cfg, path)?;
+    std::fs::read(side(path, "wave2")).map_err(|e| e.to_string())
 }
 
-/// Forme d'onde de chaque piste (même échelle que `waveform` : 0-255 = -60…0 dB par dixième de seconde),
-/// indexée comme `Meta.tracks` ; vide pour la piste 0 (déjà dans `waveform`) et les emplacements inutilisés.
-/// Un seul décodage pour toutes les pistes (amerge), mis en cache dans `.tracks`.
+/// Forme d'onde de chaque piste (même échelle que `waveform`), indexée comme `Meta.tracks` ;
+/// vide pour la piste 0 (déjà dans `waveform`) et les emplacements inutilisés.
 pub fn track_waves(cfg: &Config, path: &Path) -> Result<Vec<Vec<u8>>, String> {
-    use std::io::Read;
     let labels = read_meta(path).tracks;
-    let mut out = vec![vec![]; labels.len()];
-    let idx: Vec<usize> = (1..labels.len()).filter(|&i| !labels[i].is_empty()).collect();
-    if idx.is_empty() {
-        return Ok(out);
+    if labels.len() <= 1 {
+        return Ok(vec![vec![]; labels.len()]);
     }
-    let cache = side(path, "tracks");
-    if let Some(v) = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Vec<Vec<u8>>>(&b).ok()).filter(|v| v.len() == out.len()) {
-        return Ok(v);
-    }
-    const RATE: usize = 4000;
-    const BUCKET: usize = RATE / 10;
-    let k = idx.len();
-    // Chaque piste est stéréo : on la ramène à un canal, k canaux entrelacés en sortie.
-    let ins: String = idx.iter().map(|i| format!("[0:a:{i}]")).collect();
-    let pans: String = (0..k).map(|j| format!("|c{j}=0.5*c{}+0.5*c{}", 2 * j, 2 * j + 1)).collect();
-    let graph = if k == 1 { format!("{ins}pan=mono{pans}[o]") } else { format!("{ins}amerge=inputs={k},pan={k}c{pans}[o]") };
-    let mut c = ffmpeg(cfg);
-    c.arg("-i").arg(path).args(["-filter_complex", &graph, "-map", "[o]", "-ar", &RATE.to_string(), "-f", "s16le", "-"]);
-    let mut child = c.stdout(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg introuvable : {e}"))?;
-    let mut pipe = child.stdout.take().ok_or("ffmpeg")?;
-    let (mut e, mut n) = (vec![0f64; k], 0usize);
-    let (mut buf, mut rest) = (vec![0u8; 64 * 1024], vec![]);
-    let frame = 2 * k;
-    loop {
-        let got = pipe.read(&mut buf).map_err(|e| e.to_string())?;
-        if got == 0 {
-            break;
-        }
-        rest.extend_from_slice(&buf[..got]);
-        let whole = rest.len() / frame * frame;
-        for f in rest[..whole].chunks_exact(frame) {
-            for (j, s) in f.chunks_exact(2).enumerate() {
-                let x = i16::from_le_bytes([s[0], s[1]]) as f64;
-                e[j] += x * x;
-            }
-            n += 1;
-            if n == BUCKET {
-                for (j, &i) in idx.iter().enumerate() {
-                    let d = 10.0 * (e[j] / BUCKET as f64 / (32768.0 * 32768.0)).max(1e-10).log10();
-                    out[i].push(((d + 60.0).clamp(0.0, 60.0) / 60.0 * 255.0) as u8);
-                }
-                (e, n) = (vec![0f64; k], 0);
-            }
-        }
-        rest.drain(..whole);
-    }
-    let _ = child.wait();
-    if out[idx[0]].is_empty() {
-        return Err("Pas de son".into());
-    }
-    let _ = std::fs::write(&cache, serde_json::to_vec(&out).unwrap_or_default());
-    Ok(out)
-}
-
-/// Pics de son nets (niveau sur 1 s au-dessus du 90e centile de la session + 10 dB),
-/// au plus un toutes les 45 s et un par tranche de 5 min. `db` : niveau par dixième de seconde.
-fn auto_markers(db: &[f32]) -> Vec<f64> {
-    let n = db.len();
-    let mut pre = vec![0.0f64; n + 1];
-    for (i, &d) in db.iter().enumerate() {
-        pre[i + 1] = pre[i] + 10f64.powf(d as f64 / 10.0);
-    }
-    let st: Vec<f64> = (0..n)
-        .map(|i| {
-            let (a, b) = (i.saturating_sub(5), (i + 5).min(n));
-            10.0 * ((pre[b] - pre[a]) / (b - a) as f64).max(1e-10).log10()
-        })
-        .collect();
-    let mut active: Vec<f64> = st.iter().copied().filter(|&d| d > -60.0).collect();
-    if active.len() < 100 {
-        return vec![];
-    }
-    active.sort_by(|a, b| a.total_cmp(b));
-    let thr = (active[active.len() * 9 / 10] + 10.0).max(-30.0);
-    let mut cand: Vec<usize> = (0..n).filter(|&i| st[i] >= thr).collect();
-    cand.sort_by(|&a, &b| st[b].total_cmp(&st[a]));
-    let max = n / 3000 + 1;
-    let mut picked: Vec<usize> = vec![];
-    for i in cand {
-        if picked.len() >= max {
-            break;
-        }
-        if picked.iter().all(|&p| p.abs_diff(i) >= 450) {
-            picked.push(i);
-        }
-    }
-    picked.sort();
-    picked.into_iter().map(|i| i as f64 / 10.0).collect()
+    prepare_audio(cfg, path)?;
+    std::fs::read(side(path, "tracks")).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| "Pas de son".into())
 }
 
 fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
@@ -842,19 +797,13 @@ mod tests {
         println!("{:?}", t.elapsed());
     }
 
-    use super::{auto_markers, expired, unclipped};
+    use super::{expired, level, unclipped};
 
     #[test]
-    fn auto_peaks() {
-        // 10 min de fond à -40 dB, deux pics nets (100 s et 300 s) et un troisième trop proche du premier.
-        let mut db = vec![-40.0f32; 6000];
-        for (t, d) in [(1000, -5.0), (1050, -8.0), (3000, -6.0)] {
-            db[t..t + 5].fill(d);
-        }
-        let got = auto_markers(&db);
-        assert_eq!(got.len(), 2, "{got:?}");
-        assert!((got[0] - 100.0).abs() < 1.0 && (got[1] - 300.0).abs() < 1.0, "{got:?}");
-        assert!(auto_markers(&vec![-90.0; 6000]).is_empty());
+    fn levels() {
+        assert_eq!(level(1.0), 255);
+        assert_eq!(level(0.0), 0);
+        assert_eq!(level(1e-3), 127); // -30 dB : mi-hauteur
     }
     #[test]
     fn unclipped_markers() {
@@ -907,8 +856,8 @@ fn real_exports() {
     let s = PathBuf::from(&dir).join("Sessions").join("s.webm");
     let t = std::time::Instant::now();
     let _ = std::fs::remove_file(side(&s, "wave2"));
-    let (peaks, auto) = waveform(&cfg, &s).unwrap();
-    println!("wave {} valeurs, auto {auto:?}, {:?}", peaks.len(), t.elapsed());
+    let peaks = waveform(&cfg, &s).unwrap();
+    println!("wave {} valeurs, {:?}", peaks.len(), t.elapsed());
     for (mode, tracks) in [("discord", None), ("gif", None), ("h264", Some(vec![(1, 1.0), (3, 0.25)]))] {
         let t = std::time::Instant::now();
         let end = if mode == "gif" { 66.0 } else { 300.0 };

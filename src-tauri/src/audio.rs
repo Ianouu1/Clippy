@@ -98,7 +98,11 @@ pub struct Audio {
     threads: Vec<std::thread::JoinHandle<()>>,
     /// Nom de chaque piste ; celles des applis se remplissent au fil de la session.
     pub labels: Arc<Mutex<Vec<String>>>,
+    /// Niveau de chaque piste par dixième de seconde (`media::level`), pour l'onde de l'éditeur sans relire la vidéo.
+    pub levels: Levels,
 }
+
+pub type Levels = Arc<Mutex<Vec<Vec<u8>>>>;
 
 impl Audio {
     /// `t0` est fixé quand ffmpeg commence à lire le son, c.-à-d. au début de la vidéo : sert aux marqueurs.
@@ -122,9 +126,10 @@ impl Audio {
         let skip: Vec<u32> = [game_pid, discord_pid, Some(std::process::id())].into_iter().flatten().collect();
         let (b, s, l) = (bufs[TRACKS.len()..].to_vec(), stop.clone(), labels.clone());
         threads.push(std::thread::spawn(move || watch_apps(b, l, skip, s)));
-        let s = stop.clone();
-        threads.push(std::thread::spawn(move || pump(out, bufs, s, t0)));
-        Audio { stop, threads, labels }
+        let (s, lv) = (stop.clone(), Levels::default());
+        let l = lv.clone();
+        threads.push(std::thread::spawn(move || pump(out, bufs, s, t0, l)));
+        Audio { stop, threads, labels, levels: lv }
     }
 
     pub fn stop(self) {
@@ -211,7 +216,7 @@ fn playing_pids() -> windows::core::Result<Vec<u32>> {
 }
 
 /// Écrit les pistes entrelacées à la cadence de l'horloge : comble les silences, rogne la dérive.
-fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<OnceLock<Instant>>) {
+fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<OnceLock<Instant>>, levels: Levels) {
     let lag = RATE / 10; // on reste 100 ms derrière le direct pour laisser arriver les paquets
     // Premier bloc : l'écriture bloque tant que ffmpeg n'a pas fini d'ouvrir la capture vidéo.
     let prime = lag;
@@ -221,6 +226,9 @@ fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<Once
     }
     let start = Instant::now() - Duration::from_millis(100);
     let _ = t0.set(start);
+    // Le bloc de silence du début fait juste un dixième de seconde (prime = RATE / 10).
+    *levels.lock().unwrap() = vec![vec![0u8]; SLOTS];
+    let (mut energy, mut count) = ([0f64; SLOTS], 0usize);
     let mut written = prime;
     let mut frame = vec![0f32; CHANNELS];
     let mut bytes: Vec<u8> = Vec::new();
@@ -243,6 +251,19 @@ fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<Once
             frame[0] = (frame[0] + frame[6]).clamp(-1.0, 1.0);
             frame[1] = (frame[1] + frame[7]).clamp(-1.0, 1.0);
             frame.iter().for_each(|s| bytes.extend_from_slice(&s.to_le_bytes()));
+            for (t, e) in energy.iter_mut().enumerate() {
+                let m = (frame[t * 2] + frame[t * 2 + 1]) as f64 / 2.0;
+                *e += m * m;
+            }
+            count += 1;
+            if count == RATE / 10 {
+                let mut lv = levels.lock().unwrap();
+                for (t, e) in energy.iter_mut().enumerate() {
+                    lv[t].push(crate::media::level(*e / count as f64));
+                    *e = 0.0;
+                }
+                count = 0;
+            }
         }
         // Retard accumulé (horloge de la carte son plus rapide) : on garde au plus 100 ms d'avance.
         for b in locked.iter_mut() {

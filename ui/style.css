@@ -3,7 +3,7 @@
   --bg: #161719; --panel: #1d1e21; --raise: #26282c; --hover: #24262a;
   --line: #2b2d31; --line2: #3a3c41;
   --text: #ecebe8; --muted: #a8a6a2;
-  --rec: #e5484d; --mk: #f0b429; --auto: #5fb3e6; --pane: 300px;
+  --rec: #e5484d; --mk: #f0b429; --pane: 300px;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
   color-scheme: dark;
 }
@@ -167,7 +167,6 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .hud-bar:hover .hud-fill::after { transform: scale(1); }
 /* Repères sur la barre du lecteur, comme les bookmarks de Medal : un clic y saute. */
 .hud-mk { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border: 0; padding: 0; border-radius: 50%; background: var(--mk); cursor: pointer; }
-.hud-mk.auto { background: var(--auto); }
 .hud-mk:hover { transform: scale(1.4); }
 .hud-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-top: 4px; color: #fff; }
 .hud-l, .hud-c, .hud-r { display: flex; align-items: center; gap: 4px; }
@@ -287,10 +286,6 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .mk::before { content: ""; position: absolute; inset: 0 -5px; }
 .mk::after { content: attr(data-n); position: absolute; left: 2px; bottom: 0; padding: 0 4px; border-radius: 0 2px 2px 0; background: var(--mk); color: #111; font: 600 10px/14px var(--mono); }
 .mk:hover, .mk:hover::after { background: #fff; }
-.mk.auto, .mk.auto::after { background: var(--auto); }
-.mk.auto:hover, .mk.auto:hover::after { background: #fff; }
-.mklist .row.auto b { color: var(--auto); }
-.mklist .row.auto.on { border-color: var(--auto); }
 .rows { display: flex; flex-direction: column; gap: 1px; max-height: 150px; overflow: auto; flex: none; }
 .row { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 3px; cursor: pointer; font: 12px var(--mono); }
 .row:hover { background: var(--hover); }
@@ -420,9 +415,7 @@ dialog p { margin: 0 0 18px; }
 .sv-band canvas { position: absolute; left: 0; right: 0; top: 18px; width: 100%; height: 40px; background: var(--panel); border-radius: 3px; }
 .sv-band:hover canvas { outline: 1px solid var(--line2); }
 .sv-mk { position: absolute; top: 12px; height: 50px; width: 2px; margin-left: -1px; background: var(--mk); pointer-events: none; }
-.sv-mk.auto { background: var(--auto); }
 .sv-mk b { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); font: 600 10px var(--mono); color: var(--mk); }
-.sv-mk.auto b { color: var(--auto); }
 .sv-cl { position: absolute; top: 58px; height: 4px; min-width: 3px; background: var(--text); border-radius: 2px; pointer-events: none; }
 .sv-ruler { position: absolute; top: 62px; left: 0; right: 0; display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; pointer-events: none; }
 .sv-wait { position: absolute; left: 12px; top: 29px; color: var(--muted); font-size: 12px; pointer-events: none; }
@@ -434,7 +427,6 @@ dialog p { margin: 0 0 18px; }
 .sv-mo .thumb { border-radius: 0; cursor: pointer; }
 .sv-mo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .badge.sv-k { top: 6px; left: 6px; background: var(--mk); color: #111; }
-.badge.sv-k.auto { background: var(--auto); }
 .sv-mo .r { display: flex; align-items: center; gap: 6px; padding: 8px 10px; min-height: 45px; }
 .sv-mo .r .btn { padding: 4px 10px; font-size: 12px; }
 .sv-mo.done { opacity: .6; }

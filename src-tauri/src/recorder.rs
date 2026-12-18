@@ -81,7 +81,7 @@ impl Rec {
         let tracks = self.tracks.lock().unwrap().clone();
         // Clips instantanés : leurs passages comptent comme clippés (ceux encore en attente sont coupés en fin de session).
         let clipped = self.ranges.lock().unwrap().iter().map(|r| (r.start, r.end)).collect();
-        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped, auto: None, deleted: 0, from: None });
+        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped, deleted: 0, from: None });
     }
 }
 
@@ -547,6 +547,11 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         "[f={fmt}]{file}|[f=segment:onfail=ignore:segment_time={SEGMENT}:segment_wrap={wrap}:segment_list=.clippy/{rn}/ring.csv:\
          segment_list_type=csv:segment_list_size={wrap}:reset_timestamps=1:segment_format={fmt}].clippy/{rn}/r%03d.{ext}"
     );
+    // Chaque piste aussi seule (copie, quelques Ko/s) : l'éditeur les lit sans relire toute la session.
+    let tee: String = std::iter::once(tee)
+        .chain((1..audio::SLOTS).map(|t| format!("[select=\\'a:{t}\\':f=webm:onfail=ignore].clippy/{file}.a{t}.webm")))
+        .collect::<Vec<_>>()
+        .join("|");
     let gop = (cfg.fps * 2).to_string();
     let mut cmd = Command::new(&cfg.ffmpeg);
     cmd.current_dir(&dir)
@@ -644,9 +649,11 @@ fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, range
 
 /// Arrête ffmpeg proprement, répare si besoin, coupe les clips restants, vignette, quota.
 pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
-    if let Some(a) = rec.audio.take() {
+    let levels = rec.audio.take().map(|a| {
+        let l = a.levels.clone();
         a.stop(); // ferme stdin : avec -shortest, ffmpeg finalise le fichier
-    }
+        l
+    });
     let deadline = Instant::now() + Duration::from_secs(20);
     let clean = loop {
         match rec.child.try_wait() {
@@ -673,6 +680,9 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
         rec.ranges.lock().unwrap().push(Range { start: s, end: duration, state: State::Pending });
     }
     rec.save_meta(true, duration);
+    if let Some(l) = levels {
+        media::save_levels(&rec.path, std::mem::take(&mut *l.lock().unwrap()));
+    }
     let _ = app.emit("media-changed", ());
     media::make_thumb(&cfg, &rec.path, duration);
     // Attend les clips instantanés en cours, puis coupe ceux qui n'ont pas pu l'être depuis la session.

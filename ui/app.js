@@ -545,12 +545,10 @@ const showHint = () => {
 const V = $('#video'), tl = $('#tl'), stage = $('#stage'), ov = $('#ov'), cropEl = $('#crop');
 const E = {
   m: null, dur: 0, inT: 0, outT: 0, raf: 0, drag: null, crop: null, ratio: 0, cropOn: false, cd: null,
-  segs: [], trVol: [], aud: [], gen: 0, first: null, cur: -1, auto: [], peaks: null, peaksP: Promise.resolve(), tw: null,
+  segs: [], trVol: [], aud: [], gen: 0, first: null, cur: -1, peaks: null, peaksP: Promise.resolve(), tw: null,
 };
 const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
 const markers = () => E.m?.markers || [];
-// Repères manuels et automatiques (pics de son), triés : { t, a: automatique ? }
-const marks = () => [...markers().map(t => ({ t, a: false })), ...E.auto.map(t => ({ t, a: true }))].sort((x, y) => x.t - y.t);
 
 function openEditor(m) {
   if (S.view === 'editor') closeEditor(); // passage direct d'une vidéo à l'autre depuis le volet
@@ -561,7 +559,6 @@ function openEditor(m) {
   E.crop = null;
   E.segs = [];
   E.first = m.markers?.length ? m.markers[0] : null;
-  E.auto = [];
   E.peaks = null;
   setZoom(1, 0);
   Object.assign(H, { past: [], future: [], cur: null });
@@ -587,12 +584,8 @@ function loadWave(m) {
   const gen = E.gen;
   (E.peaksP = call('waveform', { path: m.path })).then(w => {
     if (!w || gen !== E.gen || E.m !== m) return;
-    E.peaks = w.peaks;
-    E.auto = w.auto;
-    H.cur = snapState(); // repères auto chargés : point de départ, pas une action à annuler
+    E.peaks = w;
     drawWave();
-    drawMarks();
-    drawHead();
   });
 }
 const wave = $('#tl-wave');
@@ -937,9 +930,9 @@ function drawHead() {
   hudFill.style.width = pct(V.currentTime);
   hudTime.textContent = `${fmtDur(V.currentTime)} / ${fmtDur(E.dur)}`;
   // Current marker = last one at or before the playhead (jumps land 2 s before it).
-  const ms = marks(), t = V.currentTime + 2.5;
+  const ms = markers(), t = V.currentTime + 2.5;
   let i = ms.length - 1;
-  while (i >= 0 && ms[i].t > t) i--;
+  while (i >= 0 && ms[i] > t) i--;
   if (i === E.cur) return;
   E.cur = i;
   const rows = $('#mk-list').children;
@@ -986,25 +979,24 @@ $('#quick').addEventListener('click', e => {
 });
 
 function drawMarks() {
-  const box = $('#tl-marks'), hb = $('#hud-marks'), ms = marks(), n = markers().length, na = E.auto.length;
+  const box = $('#tl-marks'), hb = $('#hud-marks'), ms = markers();
   box.replaceChildren();
   hb.replaceChildren();
   $('#mk-n').textContent = ms.length ? plural(ms.length, 'repère') : 'aucun repère';
-  $('#mk-n').title = na ? `${n} posé${n > 1 ? 's' : ''}, ${na} automatique${na > 1 ? 's' : ''} (pics de son, en bleu)` : '';
-  $('#mk-list').innerHTML = ms.map(({ t, a }, i) => `<div class="row${a ? ' auto' : ''}" data-i="${i}"${a ? ' title="Repère automatique : pic de son"' : ''}><span><b>${i + 1}</b> ${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
+  $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span><b>${i + 1}</b> ${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
   E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
-  // Numérotés sur la frise dans le même ordre que la liste dessous (jaune = posé, bleu = automatique).
-  for (const [i, { t, a }] of ms.entries()) {
+  // Numérotés sur la frise dans le même ordre que la liste dessous.
+  for (const [i, t] of ms.entries()) {
     const b = document.createElement('button');
-    b.className = a ? 'mk auto' : 'mk';
+    b.className = 'mk';
     b.dataset.t = t;
     b.dataset.n = i + 1;
-    b.title = `${i + 1}. ${a ? 'Pic de son' : 'Repère'} à ${fmtDur(t)}`;
+    b.title = `${i + 1}. Repère à ${fmtDur(t)}`;
     b.style.left = pct(t); // CSSOM, allowed by the strict CSP (inline style attributes are not)
     box.append(b);
     const d = b.cloneNode();
-    d.className = a ? 'hud-mk auto' : 'hud-mk';
+    d.className = 'hud-mk';
     hb.append(d);
   }
 }
@@ -1018,17 +1010,16 @@ function jumpMarker(t) {
 
 // Next/prev relative to where a jump would land (marker − 2 s); P restarts the current marker first.
 function stepMarker(dir) {
-  const ms = marks().map(x => x.t), t = V.currentTime;
+  const ms = markers(), t = V.currentTime;
   const m = dir > 0 ? ms.find(x => x - 2 > t + 0.3) : ms.findLast(x => x - 2 < t - 0.3);
   if (m != null) jumpMarker(m);
 }
 
-async function setMarkers(ms, auto = null) {
+async function setMarkers(ms) {
   const m = E.m;
   ms = [...ms].sort((a, b) => a - b);
-  if (!m || await call('set_markers', { path: m.path, markers: ms, auto }) === undefined) return;
+  if (!m || await call('set_markers', { path: m.path, markers: ms }) === undefined) return;
   m.markers = ms;
-  if (auto) E.auto = auto;
   if (E.m === m) { drawMarks(); drawHead(); }
   remember();
 }
@@ -1042,11 +1033,10 @@ $('#mk-add').addEventListener('click', addMarker);
 $('#mk-list').addEventListener('click', e => {
   const r = e.target.closest('.row');
   if (!r) return;
-  const k = marks()[+r.dataset.i];
-  if (!k) return;
-  if (!e.target.closest('.x')) jumpMarker(k.t);
-  else if (k.a) setMarkers(markers(), E.auto.filter(x => x !== k.t));
-  else setMarkers(markers().filter(x => x !== k.t));
+  const k = markers()[+r.dataset.i];
+  if (k == null) return;
+  if (!e.target.closest('.x')) jumpMarker(k);
+  else setMarkers(markers().filter(x => x !== k));
 });
 
 /* ---------- segments ---------- */
@@ -1172,7 +1162,7 @@ $('#sel-reset').addEventListener('click', () => { E.inT = 0; E.outT = E.dur; E.s
 /* Annuler / refaire (Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z) : instantané de la sélection, des segments et des repères
    pris après chaque action (clic, glissé, touche), sans toucher à chaque endroit qui les modifie. */
 const H = { past: [], future: [], cur: null };
-const snapState = () => JSON.stringify({ i: E.inT, o: E.outT, s: E.segs, m: markers(), a: E.auto });
+const snapState = () => JSON.stringify({ i: E.inT, o: E.outT, s: E.segs, m: markers() });
 function remember() {
   if (!E.m || E.drag) return;
   const s = snapState();
@@ -1190,7 +1180,7 @@ function undo(redo) {
   H.cur = s;
   E.inT = o.i; E.outT = o.o; E.segs = o.s;
   drawRange(); drawSegs();
-  if (JSON.stringify(markers()) !== JSON.stringify(o.m) || JSON.stringify(E.auto) !== JSON.stringify(o.a)) setMarkers(o.m, o.a);
+  if (JSON.stringify(markers()) !== JSON.stringify(o.m)) setMarkers(o.m);
 }
 for (const ev of ['pointerup', 'keyup', 'click']) document.addEventListener(ev, () => { if (S.view === 'editor') setTimeout(remember); }, true);
 document.addEventListener('keydown', e => {
@@ -1473,13 +1463,13 @@ for (const inp of F.querySelectorAll('.hk')) {
 }
 
 /* ---------- session en moments : la partie en un coup d'œil, un clip par repère en un clic ---------- */
-const SV = { m: null, peaks: null, auto: null, ms: [], g: null, shots: new Map(), gen: 0 };
+const SV = { m: null, peaks: null, ms: [], g: null, shots: new Map(), gen: 0 };
 const svGrid = $('#ses-grid');
 const svLen = () => +localStorage.sesLen || 30;
 const lenLabel = d => (d >= 60 ? `${d / 60} min` : `${d} s`);
 const startOf = m => m.modified - (m.duration || 0);
-// Repères posés et automatiques, triés : numérotés pareil sur la bande et sur les cartes.
-const moments = m => [...(m.markers || []).map(t => ({ t, a: false })), ...(SV.auto || []).map(t => ({ t, a: true }))].sort((x, y) => x.t - y.t);
+// Repères triés : numérotés pareil sur la bande et sur les cartes.
+const moments = m => (m.markers || []).map(t => ({ t }));
 // Clip instantané pris en jeu pendant ce moment (il n'a pas de `from`) : retrouvé par l'heure.
 const instantAt = (m, t) => { const at = startOf(m) + t; return S.clips.find(c => !c.from && c.game === m.game && at >= c.modified - c.duration - 6 && at <= c.modified + 1); };
 const covered = (m, t) => (m.clipped || []).some(([s, e]) => t >= s - 1 && t <= e + 1) || !!instantAt(m, t);
@@ -1487,7 +1477,7 @@ const clipOf = (m, t) => S.clips.find(c => c.from && Math.abs(c.from[0] - m.modi
 
 function openSession(m) {
   m = S.sessions.find(x => x.path === m.path) || m;
-  if (SV.m?.path !== m.path) { closeSession(); SV.peaks = SV.auto = null; SV.shots.clear(); }
+  if (SV.m?.path !== m.path) { closeSession(); SV.peaks = null; SV.shots.clear(); }
   if (S.list !== 'sessions') clearSel();
   S.list = 'sessions';
   SV.m = m;
@@ -1497,8 +1487,7 @@ function openSession(m) {
   const gen = ++SV.gen;
   call('waveform', { path: m.path }).then(w => {
     if (gen !== SV.gen || SV.m?.path !== m.path) return;
-    SV.peaks = w?.peaks || [];
-    SV.auto = w?.auto || [];
+    SV.peaks = w || [];
     drawSession();
   });
 }
@@ -1538,9 +1527,9 @@ function drawBand() {
   $('#ses-wait').hidden = !!SV.peaks;
   $('#ses-ruler').innerHTML = [0, 0.25, 0.5, 0.75, 1].map(f => `<span>${hm(startOf(m) + f * d)}</span>`).join('');
   // Positions par le CSSOM : la CSP refuse les attributs style.
-  $('#ses-marks').replaceChildren(...moments(m).map(({ t, a }, i) => {
+  $('#ses-marks').replaceChildren(...moments(m).map(({ t }, i) => {
     const e = document.createElement('div');
-    e.className = a ? 'sv-mk auto' : 'sv-mk';
+    e.className = 'sv-mk';
     e.style.left = pos(t);
     e.innerHTML = `<b>${i + 1}</b>`;
     return e;
@@ -1571,14 +1560,14 @@ function drawMoments() {
   $('#ses-n').textContent = ms.length ? plural(ms.length, 'moment') : 'Aucun moment';
   for (const b of $('#ses-len').children) b.classList.toggle('on', +b.dataset.d === d);
   if (!ms.length) {
-    svGrid.innerHTML = `<div class="empty">${!SV.auto ? 'Recherche des moments…' : `Aucun moment dans cette partie. ${hk ? `La prochaine fois, appuie sur ${esc(hk)} en jeu pour marquer une action à garder.` : 'Choisis une touche de repère dans Réglages → Raccourcis pour marquer les actions à garder.'}`}</div>`;
+    svGrid.innerHTML = `<div class="empty">Aucun moment dans cette partie. ${hk ? `La prochaine fois, appuie sur ${esc(hk)} en jeu pour marquer une action à garder.` : 'Choisis une touche de repère dans Réglages → Raccourcis pour marquer les actions à garder.'}</div>`;
     return;
   }
-  svGrid.innerHTML = ms.map(({ t, a }, i) => {
+  svGrid.innerHTML = ms.map(({ t }, i) => {
     const done = covered(m, t), c = done && clipOf(m, t);
     return `<article class="sv-mo${done ? ' done' : ''}" data-i="${i}">
 <div class="thumb" data-act="see" title="Voir dans l'éditeur">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" decoding="async" alt="">` : ''}<canvas width="320" height="180"></canvas>
-<span class="badge sv-k${a ? ' auto' : ''}">${i + 1} · ${a ? 'son fort' : 'touche'}</span><span class="badge dur">${hm(startOf(m) + t)}</span></div>
+<span class="badge sv-k">${i + 1}</span><span class="badge dur">${hm(startOf(m) + t)}</span></div>
 <div class="r">${done ? `<span class="sv-done"${c ? ` data-clip="${esc(c.path)}" title="Ouvrir ce clip"` : ''}>Déjà clippé${c ? ` → <b>${esc(c.name)}</b>` : ''}</span>`
     : `<button class="btn primary" data-act="clip" title="Qualité d'origine, instantané">Clip ${lenLabel(d)}</button><button class="btn" data-act="see">Voir</button><span class="grow"></span><button class="btn flat icon" data-act="skip" title="Ignorer ce moment" aria-label="Ignorer ce moment"><i>&#xE711;</i></button>`}</div></article>`;
   }).join('');
@@ -1631,10 +1620,9 @@ svGrid.addEventListener('click', async e => {
   if (act === 'see') editAt(k.t, true);
   else if (act === 'clip') clipMoment(m, k.t, e.target.closest('button'));
   else if (act === 'skip') {
-    const auto = k.a ? SV.auto.filter(x => x !== k.t) : null, markers = k.a ? m.markers : m.markers.filter(x => x !== k.t);
-    if (await call('set_markers', { path: m.path, markers, auto }) === undefined) return;
+    const markers = m.markers.filter(x => x !== k.t);
+    if (await call('set_markers', { path: m.path, markers }) === undefined) return;
     m.markers = markers;
-    if (auto) SV.auto = auto;
     drawSession();
     loadMedia();
   }
