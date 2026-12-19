@@ -59,22 +59,19 @@ if (MODE0 === 'settings') later(() => go('settings'));
 if (MODE0 === 'stockage') later(() => { go('settings'); later(() => document.getElementById('s-store').scrollIntoView()); });
 if (MODE0 === 'sessions') later(() => { go('sessions'); poster(); });
 if (MODE0 === 'grille') later(() => { go('sessions'); later(() => document.querySelector('[data-all]').click(), 100); });
-const delSes = () => { document.getElementById('ses-more').click(); later(() => document.querySelector('.menu .danger').click(), 50); };
+const delSes = () => { document.getElementById('ed-more').click(); later(() => document.querySelector('.menu .danger').click(), 50); };
 if (MODE0 === 'confirm') later(() => { go('sessions'); later(delSes); });
 if (MODE0 === 'confirm2') later(() => { go('sessions'); later(() => { delSes(); later(() => document.querySelector('#modal [value=ok]').click(), 150); }); });
-// Vue « moments » : l'onglet Sessions ouvre la dernière session terminée (Valorant ici).
+// L'onglet Sessions ouvre la dernière session terminée (Valorant ici) dans l'éditeur.
 if (MODE0 === 'session') later(() => go('sessions'));
 if (MODE0 === 'session-gardee') later(() => { go('sessions'); later(() => document.querySelectorAll('.s')[2].click(), 100); });
 if (MODE0 === 'session-vide') later(() => { go('sessions'); later(() => document.querySelectorAll('.s')[3].click(), 100); });
-if (MODE0 === 'session-menu') later(() => { go('sessions'); later(() => document.getElementById('ses-more').click(), 100); });
-if (MODE0 === 'session-clip') later(() => { go('sessions'); later(() => document.querySelector('#ses-grid [data-act=clip]').click(), 400); });
-if (MODE0 === 'session-ignore') later(() => { go('sessions'); later(() => document.querySelector('#ses-grid [data-act=skip]').click(), 400); });
+if (MODE0 === 'session-menu') later(() => { go('sessions'); later(() => document.getElementById('ed-more').click(), 100); });
 if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
 if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });
 if (MODE0 === 'trash') later(() => document.querySelector('[data-trash]').click());
 if (MODE0 === 'purge') later(() => { document.querySelector('[data-trash]').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });
 // Pistes séparées : session à 4 sources ouverte depuis le volet ; pistes2 = dépliées.
-if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => { document.querySelectorAll('.s[data-open]')[1]?.click(); later(() => document.getElementById('ses-open').click(), 150); }, 100); }); }
-// « Voir » ouvre l'éditeur, puis le retour revient à la vue « moments ».
-if (MODE0 === 'session-voir') later(() => { go('sessions'); later(() => document.querySelector('#ses-grid [data-act=see]').click(), 300); });
-if (MODE0 === 'session-retour') later(() => { go('sessions'); later(() => { document.querySelector('#ses-grid [data-act=see]').click(); later(() => document.getElementById('ed-back').click(), 200); }, 300); });
+if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => { document.querySelectorAll('.s[data-open]')[1]?.click(); }, 100); }); }
+// Le retour depuis une session montre la grille.
+if (MODE0 === 'session-retour') later(() => { go('sessions'); later(() => document.getElementById('ed-back').click(), 300); });

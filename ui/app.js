@@ -101,7 +101,6 @@ async function confirmDelete(list) {
 function show(view) {
   stopPreview();
   if (S.view === 'editor' && view !== 'editor') closeEditor();
-  if (S.view === 'session' && view !== 'session') closeSession();
   S.view = view;
   const isList = view === 'clips' || view === 'sessions';
   if (isList && S.list !== view) clearSel();
@@ -110,9 +109,8 @@ function show(view) {
   $('#editor').hidden = view !== 'editor';
   $('#settings').hidden = view !== 'settings';
   $('#trash').hidden = view !== 'trash';
-  $('#session').hidden = view !== 'session';
   if (view === 'trash') renderTrash();
-  const navOn = view === 'editor' ? S.list : view === 'trash' ? 'clips' : view === 'session' ? 'sessions' : view;
+  const navOn = view === 'editor' ? S.list : view === 'trash' ? 'clips' : view;
   for (const b of document.querySelectorAll('.nav')) b.classList.toggle('on', b.dataset.view === navOn);
   if (isList) renderList();
   if (view === 'settings') openSettings();
@@ -288,7 +286,6 @@ async function loadMedia() {
   S.trash = r.trash || [];
   if (S.view === 'clips' || S.view === 'sessions') renderList();
   if (S.view === 'trash') renderTrash();
-  if (S.view === 'session') refreshSession();
   renderSide();
 }
 
@@ -301,7 +298,7 @@ function paneRow(m, i) {
   const l2 = ses ? (m.recording ? `<span class="live-t">En cours</span> · depuis ${hm(m.modified - d)}` : `${hm(m.modified - d)} – ${hm(m.modified)} · ${fmtDur(d)}`)
     : `${fmtDur(d)} · ${hm(m.modified)}`;
   const l3 = mk ? plural(mk, 'repère') : ses ? 'aucun repère' : esc(m.game || '');
-  return `<div class="s${(S.view === 'session' ? SV.m : E.m)?.path === m.path ? ' on' : ''}${m.recording ? ' live' : ''}" data-open="${i}">
+  return `<div class="s${E.m?.path === m.path ? ' on' : ''}${m.recording ? ' live' : ''}" data-open="${i}">
 <div class="im">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : ''}</div>
 <div><div class="t"><span>${esc(ses && m.game && m.name.startsWith(m.game) ? m.game : m.name)}</span>${m.favorite ? '<span class="star">&#xE735;</span>' : ''}<span class="sz">${fmtSize(m.size)}</span></div>
 <div class="d">${l2}</div><div class="d">${l3}</div></div></div>`;
@@ -344,7 +341,7 @@ pane.addEventListener('click', e => {
   if (t.dataset.open != null) {
     const m = S[S.list][t.dataset.open];
     if (!m || m.recording) return;
-    if (S.list === 'sessions') openSession(m); else openEditor(m);
+    openEditor(m);
   } else if (t.dataset.all) show(S.list);
   else if (t.dataset.trash) show('trash');
   else if (t.dataset.sec) document.getElementById(t.dataset.sec).scrollIntoView({ block: 'start' });
@@ -394,7 +391,7 @@ grid.addEventListener('click', async e => {
       if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
     }, 'danger'],
   ]);
-  else if (S.list === 'sessions') openSession(m); else openEditor(m);
+  else openEditor(m);
 });
 
 /* Copier pour Discord depuis la carte : l'état s'affiche sur la vignette, pas dans un coin de l'écran. */
@@ -550,6 +547,12 @@ const E = {
 const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
 const markers = () => E.m?.markers || [];
 
+// Depuis une autre page : le volet passe sur les sessions.
+function openSession(m) {
+  if (S.list !== 'sessions') clearSel();
+  S.list = 'sessions';
+  openEditor(m);
+}
 function openEditor(m) {
   if (S.view === 'editor') closeEditor(); // passage direct d'une vidéo à l'autre depuis le volet
   E.m = m;
@@ -563,7 +566,7 @@ function openEditor(m) {
   setZoom(1, 0);
   Object.assign(H, { past: [], future: [], cur: null });
   $('#ed-title').textContent = m.name;
-  $('#ed-sub').textContent = `${m.game || '—'} · ${fmtDate(m.modified)} · ${fmtSize(m.size)}`;
+  $('#ed-sub').textContent = `${S.list === 'sessions' ? `${hm(m.modified - E.dur)} – ${hm(m.modified)}` : `${m.game || '—'} · ${fmtDate(m.modified)}`} · ${fmtSize(m.size)}`;
   drawFav();
   $('#clip-name').value = '';
   setCrop(false);
@@ -702,8 +705,7 @@ function closeEditor() {
   V.muted = false;
 }
 
-// Une session ouverte dans l'éditeur revient à sa vue « moments ».
-$('#ed-back').addEventListener('click', () => { if (S.list === 'sessions' && E.m) openSession(E.m); else show(S.list); });
+$('#ed-back').addEventListener('click', () => show(S.list));
 
 /* Renommer depuis l'éditeur : la vidéo et ses pistes sont lâchées avant (Windows refuse de renommer un fichier ouvert). */
 function renameOpen() {
@@ -745,7 +747,10 @@ const drawFav = () => {
   const on = !!E.m?.favorite;
   $('#ed-fav i').textContent = on ? '\uE735' : '\uE734';
   $('#ed-fav').classList.toggle('fav', on);
-  $('#ed-fav').title = on ? 'Retirer des favoris' : 'Favori';
+  $('#ed-fav').title = on ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement';
+  // Sessions : délai avant l'effacement automatique, sauf favori.
+  const days = S.list === 'sessions' && !on && S.cfg?.sessionMaxDays, left = Math.ceil((E.m?.modified + days * 86400 - Date.now() / 1000) / 86400);
+  $('#ed-left').textContent = days ? (left > 0 ? `effacée dans ${left} j` : 'effacée au prochain nettoyage') : '';
 };
 $('#ed-fav').addEventListener('click', async () => {
   const m = E.m;
@@ -986,6 +991,15 @@ function drawMarks() {
   $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span><b>${i + 1}</b> ${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
   E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
+  // Passages déjà clippés : un trait en bas de la frise.
+  for (const [s, e] of E.m.clipped || []) {
+    const x = document.createElement('div');
+    x.className = 'tl-cl';
+    x.title = 'Déjà clippé';
+    x.style.left = pct(s);
+    x.style.width = pct(e - s);
+    box.append(x);
+  }
   // Numérotés sur la frise dans le même ordre que la liste dessous.
   for (const [i, t] of ms.entries()) {
     const b = document.createElement('button');
@@ -1348,7 +1362,8 @@ $('#export').addEventListener('click', async e => {
   const out = await call('export_clip', args);
   b.disabled = false;
   b.classList.remove('busy');
-  if (out && E.m === m) E.segs = [];
+  if (out) m.clipped = [...(m.clipped || []), ...args.ranges];
+  if (out && E.m === m) { E.segs = []; drawMarks(); drawHead(); }
   drawSegs();
   if (out) {
     const k = out.length, s = k > 1 ? 's' : '', md = mode();
@@ -1462,242 +1477,11 @@ for (const inp of F.querySelectorAll('.hk')) {
   });
 }
 
-/* ---------- session en moments : la partie en un coup d'œil, un clip par repère en un clic ---------- */
-const SV = { m: null, peaks: null, ms: [], g: null, shots: new Map(), gen: 0 };
-const svGrid = $('#ses-grid');
-const svLen = () => +localStorage.sesLen || 30;
-const lenLabel = d => (d >= 60 ? `${d / 60} min` : `${d} s`);
-const startOf = m => m.modified - (m.duration || 0);
-// Repères triés : numérotés pareil sur la bande et sur les cartes.
-const moments = m => (m.markers || []).map(t => ({ t }));
-// Clip instantané pris en jeu pendant ce moment (il n'a pas de `from`) : retrouvé par l'heure.
-const instantAt = (m, t) => { const at = startOf(m) + t; return S.clips.find(c => !c.from && c.game === m.game && at >= c.modified - c.duration - 6 && at <= c.modified + 1); };
-const covered = (m, t) => (m.clipped || []).some(([s, e]) => t >= s - 1 && t <= e + 1) || !!instantAt(m, t);
-const clipOf = (m, t) => S.clips.find(c => c.from && Math.abs(c.from[0] - m.modified) < 3 && t >= c.from[1] - 1 && t <= c.from[2] + 1) || instantAt(m, t);
-
-function openSession(m) {
-  m = S.sessions.find(x => x.path === m.path) || m;
-  if (SV.m?.path !== m.path) { closeSession(); SV.peaks = null; SV.shots.clear(); }
-  if (S.list !== 'sessions') clearSel();
-  S.list = 'sessions';
-  SV.m = m;
-  show('session');
-  drawSession();
-  if (SV.peaks) return;
-  const gen = ++SV.gen;
-  call('waveform', { path: m.path }).then(w => {
-    if (gen !== SV.gen || SV.m?.path !== m.path) return;
-    SV.peaks = w || [];
-    drawSession();
-  });
-}
-// En quittant la vue : la vidéo des vignettes lâche le fichier (éditeur, renommer, supprimer).
-function closeSession() { SV.g?.close(); SV.g = null; SV.gen++; }
-function refreshSession() {
-  const m = SV.m && S.sessions.find(x => x.path === SV.m.path);
-  if (!SV.m) return;
-  if (!m) return show('sessions');
-  SV.m = m;
-  drawSession();
-}
-
-function drawSession() {
-  const m = SV.m, d = m.duration || 0;
-  $('#ses-title').textContent = m.game && m.name.startsWith(m.game) ? `${m.game} · ${dayLabel(m.modified).toLowerCase()}` : m.name;
-  $('#ses-sub').textContent = `${hm(startOf(m))} – ${hm(m.modified)} · ${fmtDur(d)} · ${fmtSize(m.size)}`;
-  drawKeep();
-  drawBand();
-  drawMoments();
-}
-
-/* Garder = favori : ni l'effacement après N jours ni la limite de place ne la touchent. */
-function drawKeep() {
-  const m = SV.m, days = S.cfg?.sessionMaxDays || 0, b = $('#ses-keep');
-  const left = Math.ceil((m.modified + days * 86400 - Date.now() / 1000) / 86400);
-  b.textContent = m.favorite ? '★ Gardée' : '☆ Garder';
-  b.classList.toggle('on', !!m.favorite);
-  $('#ses-left').textContent = days && !m.favorite ? (left > 0 ? `effacée dans ${left} j` : 'effacée au prochain nettoyage') : '';
-  b.title = $('#ses-left').title = m.favorite
-    ? "Gardée : jamais effacée automatiquement, ni après quelques jours ni quand la place manque. Cliquer pour ne plus la garder."
-    : `${days ? `Les sessions sont effacées définitivement ${days} jours après la partie` : 'Les sessions les plus anciennes sont effacées quand la limite de place est atteinte'} (Réglages → Stockage), sauf celles qu'on garde. Les clips restent.`;
-}
-
-function drawBand() {
-  const m = SV.m, d = m.duration || 0, pos = t => (d ? clamp(t / d, 0, 1) * 100 : 0) + '%';
-  $('#ses-wait').hidden = !!SV.peaks;
-  $('#ses-ruler').innerHTML = [0, 0.25, 0.5, 0.75, 1].map(f => `<span>${hm(startOf(m) + f * d)}</span>`).join('');
-  // Positions par le CSSOM : la CSP refuse les attributs style.
-  $('#ses-marks').replaceChildren(...moments(m).map(({ t }, i) => {
-    const e = document.createElement('div');
-    e.className = 'sv-mk';
-    e.style.left = pos(t);
-    e.innerHTML = `<b>${i + 1}</b>`;
-    return e;
-  }));
-  $('#ses-clipped').replaceChildren(...(m.clipped || []).map(([s, e]) => {
-    const x = document.createElement('div');
-    x.className = 'sv-cl';
-    x.style.left = pos(s);
-    x.style.width = (d ? (e - s) / d * 100 : 0) + '%';
-    return x;
-  }));
-  drawSesWave();
-}
-// Barres du niveau sonore, étalées entre le plus calme et le plus fort de la partie.
-function drawSesWave() {
-  const [g, W, H, dpr] = canvas($('#ses-wave'));
-  if (!W || !SV.peaks?.length) return;
-  const step = 4 * dpr, b = bins(SV.peaks, Math.floor(W / step));
-  let lo = 255, hi = 0;
-  for (const v of b) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  g.fillStyle = '#5a5c60';
-  b.forEach((v, x) => { const h = (0.08 + 0.92 * (v - lo) / (hi - lo || 1)) * H; g.fillRect(x * step, H - h, 3 * dpr, h); });
-}
-new ResizeObserver(() => { if (S.view === 'session') drawSesWave(); }).observe($('#ses-wave'));
-
-function drawMoments() {
-  const m = SV.m, d = svLen(), ms = SV.ms = moments(m), hk = S.cfg?.markerHotkey;
-  $('#ses-n').textContent = ms.length ? plural(ms.length, 'moment') : 'Aucun moment';
-  for (const b of $('#ses-len').children) b.classList.toggle('on', +b.dataset.d === d);
-  if (!ms.length) {
-    svGrid.innerHTML = `<div class="empty">Aucun moment dans cette partie. ${hk ? `La prochaine fois, appuie sur ${esc(hk)} en jeu pour marquer une action à garder.` : 'Choisis une touche de repère dans Réglages → Raccourcis pour marquer les actions à garder.'}</div>`;
-    return;
-  }
-  svGrid.innerHTML = ms.map(({ t }, i) => {
-    const done = covered(m, t), c = done && clipOf(m, t);
-    return `<article class="sv-mo${done ? ' done' : ''}" data-i="${i}">
-<div class="thumb" data-act="see" title="Voir dans l'éditeur">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" decoding="async" alt="">` : ''}<canvas width="320" height="180"></canvas>
-<span class="badge sv-k">${i + 1}</span><span class="badge dur">${hm(startOf(m) + t)}</span></div>
-<div class="r">${done ? `<span class="sv-done"${c ? ` data-clip="${esc(c.path)}" title="Ouvrir ce clip"` : ''}>Déjà clippé${c ? ` → <b>${esc(c.name)}</b>` : ''}</span>`
-    : `<button class="btn primary" data-act="clip" title="Qualité d'origine, instantané">Clip ${lenLabel(d)}</button><button class="btn" data-act="see">Voir</button><span class="grow"></span><button class="btn flat icon" data-act="skip" title="Ignorer ce moment" aria-label="Ignorer ce moment"><i>&#xE711;</i></button>`}</div></article>`;
-  }).join('');
-  // Vignettes tirées de la vidéo, une à la fois, gardées pour les rendus suivants.
-  const g = SV.g ||= grabber(convertFileSrc(m.path));
-  for (const el of svGrid.children) {
-    const t = ms[+el.dataset.i].t, cv = el.querySelector('canvas'), b = SV.shots.get(t);
-    if (b) { cv.getContext('2d').drawImage(b, 0, 0, 320, 180); continue; }
-    g.grab(t, 320, 180, () => SV.g === g && cv.isConnected).then(bm => {
-      if (!bm) return;
-      SV.shots.set(t, bm);
-      if (cv.isConnected) cv.getContext('2d').drawImage(bm, 0, 0, 320, 180);
-    });
-  }
-}
-
-// Éditeur sur cette session : sur un repère (sélection autour, comme P/N), ou à un instant.
-function editAt(t, marker) {
-  openEditor(SV.m);
-  if (marker) E.first = t;
-  else if (t != null) { E.first = null; V.addEventListener('loadedmetadata', () => seek(t), { once: true }); }
-}
-
-/* Clip en un clic : qualité d'origine sans réencodage, la fin juste après le repère. */
-async function clipMoment(m, t, b) {
-  const d = svLen(), a = Math.min(S.cfg?.clipAfter ?? 5, d / 3);
-  const range = [Math.max(0, t - d + a), Math.min(m.duration || t + a, t + a)];
-  const x = new Date((startOf(m) + t) * 1000), name = `${m.game || 'Clip'} ${p2(x.getHours())}h${p2(x.getMinutes())}`;
-  b.disabled = true;
-  b.classList.add('busy');
-  const out = await call('export_clip', { src: m.path, ranges: [range], merge: false, crop: null, mode: 'copy', name, tracks: null });
-  b.disabled = false;
-  b.classList.remove('busy');
-  if (!out) return;
-  m.clipped = [...(m.clipped || []), range];
-  toast(`Clip créé : ${name}`);
-  loadMedia();
-}
-
-svGrid.addEventListener('click', async e => {
-  const m = SV.m, k = SV.ms[e.target.closest('.sv-mo')?.dataset.i];
-  if (!m || !k) return;
-  const link = e.target.closest('[data-clip]');
-  if (link) {
-    const c = S.clips.find(x => x.path === link.dataset.clip);
-    if (c) { S.list = 'clips'; openEditor(c); }
-    return;
-  }
-  const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'see') editAt(k.t, true);
-  else if (act === 'clip') clipMoment(m, k.t, e.target.closest('button'));
-  else if (act === 'skip') {
-    const markers = m.markers.filter(x => x !== k.t);
-    if (await call('set_markers', { path: m.path, markers }) === undefined) return;
-    m.markers = markers;
-    drawSession();
-    loadMedia();
-  }
-});
-$('#ses-band').addEventListener('click', e => {
-  const r = e.currentTarget.getBoundingClientRect();
-  if (SV.m) editAt(clamp((e.clientX - r.left) / r.width, 0, 1) * (SV.m.duration || 0));
-});
-$('#ses-len').addEventListener('click', e => {
-  const b = e.target.closest('[data-d]');
-  if (!b) return;
-  localStorage.sesLen = b.dataset.d;
-  drawMoments();
-});
-$('#ses-open').addEventListener('click', () => SV.m && editAt());
-$('#ses-keep').addEventListener('click', async () => {
-  const m = SV.m;
-  if (!m || await call('set_favorite', { path: m.path, on: !m.favorite }) === undefined) return;
-  m.favorite = !m.favorite;
-  drawKeep();
-  renderSide();
-});
-$('#ses-more').addEventListener('click', e => {
-  const m = SV.m;
-  if (m) menu(e.currentTarget, [
-    ['Renommer', renameSession],
-    ['Ouvrir le dossier', () => call('reveal', { path: m.path })],
-    ['Supprimer', async () => {
-      if (!await confirmDelete([m])) return;
-      closeSession(); // libère le fichier avant de le déplacer
-      if (await call('delete_media', { path: m.path }) === undefined) return;
-      toast('Supprimé');
-      SV.m = null;
-      show('sessions');
-      loadMedia();
-    }, 'danger'],
-  ]);
-});
-function renameSession() {
-  const m = SV.m, h = $('#ses-title'), inp = document.createElement('input');
-  inp.value = m.name;
-  inp.spellcheck = false;
-  inp.className = 'ren';
-  h.replaceChildren(inp);
-  inp.focus();
-  inp.select();
-  let done = false;
-  const finish = async ok => {
-    if (done) return;
-    done = true;
-    const v = inp.value.trim();
-    if (!ok || !v || v === m.name) return drawSession();
-    closeSession(); // Windows refuse de renommer un fichier ouvert
-    SV.m = null;
-    const to = await call('rename_media', { path: m.path, newName: v });
-    await loadMedia();
-    const n = S.sessions.find(x => x.path === (to ?? m.path));
-    if (to !== undefined) toast('Renommé');
-    if (n) openSession(n); else show('sessions');
-  };
-  inp.addEventListener('keydown', e => {
-    e.stopPropagation();
-    if (e.key === 'Enter') finish(true);
-    else if (e.key === 'Escape') finish(false);
-  });
-  inp.addEventListener('blur', () => finish(true));
-}
-
 /* ---------- init ---------- */
 // Sessions ouvre directement la dernière session terminée, comme un lecteur ; « Toutes les sessions » dans le volet montre la grille.
 for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => {
   const m = b.dataset.view === 'sessions' && S.sessions.find(x => !x.recording);
   if (!m) return show(b.dataset.view);
-  if (S.list !== 'sessions') clearSel();
-  S.list = 'sessions';
   openSession(m);
 });
 
