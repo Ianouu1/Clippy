@@ -286,10 +286,10 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 /* Poignée triangulaire, et zone de saisie invisible de 16 px : la tête se prend toujours, même sur la sélection ou un repère. */
 .tl-ph::before { content: ""; position: absolute; top: 0; left: -6px; width: 14px; height: 9px; background: var(--rec); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .tl-ph::after { content: ""; position: absolute; top: 0; bottom: 0; left: -7px; right: -7px; }
-/* Repère : trait sur la bande d'images et son numéro (celui de la liste dessous). */
-.mk { position: absolute; top: 10px; height: 44px; width: 2px; margin-left: -1px; border: 0; padding: 0; background: var(--mk); cursor: pointer; z-index: 1; }
+/* Repère : trait sur toute la hauteur de la frise et son numéro (celui de la liste dessous). */
+.mk { position: absolute; top: 10px; bottom: 0; width: 2px; margin-left: -1px; border: 0; padding: 0; background: var(--mk); cursor: pointer; z-index: 1; }
 .mk::before { content: ""; position: absolute; inset: 0 -5px; }
-.mk::after { content: attr(data-n); position: absolute; left: 2px; bottom: 0; padding: 0 4px; border-radius: 0 2px 2px 0; background: var(--mk); color: #111; font: 600 10px/14px var(--mono); }
+.mk::after { content: attr(data-n); position: absolute; left: 2px; top: 30px; padding: 0 4px; border-radius: 0 2px 2px 0; background: var(--mk); color: #111; font: 600 10px/14px var(--mono); }
 .mk:hover, .mk:hover::after { background: #fff; }
 .tl-cl { position: absolute; bottom: 0; height: 4px; min-width: 3px; background: var(--text); border-radius: 2px; }
 .rows { display: flex; flex-direction: column; gap: 1px; max-height: 150px; overflow: auto; flex: none; }
