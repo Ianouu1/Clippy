@@ -175,6 +175,8 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .hud-l .mono { margin-left: 6px; color: #fffd; }
 .hud-btn { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
 .hud-btn:hover { background: #ffffff26; }
+.hud-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.hud-btn svg text { fill: currentColor; stroke: none; font: 700 8.5px var(--mono); text-anchor: middle; }
 .hud-btn.big { width: 40px; height: 40px; }
 .hud-btn.big i { font-size: 18px; }
 .hud-vol { display: flex; align-items: center; }

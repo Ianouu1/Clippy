@@ -664,7 +664,7 @@ async function drawFilm() {
     if (alive()) g.drawImage(bm, k * tw, 0, tw, H);
   }
 }
-// Zoom (Ctrl+molette) et défilement : on redessine une fois le geste fini.
+// Zoom (molette) et défilement : on redessine une fois le geste fini.
 const filmLater = () => { clearTimeout(film.timer); film.timer = setTimeout(drawFilm, 120); };
 new ResizeObserver(filmLater).observe(film.el);
 function closeFilm() {
@@ -1099,7 +1099,7 @@ $('#seg-list').addEventListener('click', e => {
 });
 
 /* Zoom de la frise : la frise s'élargit dans une zone qui défile, toutes les positions restent en %.
-   Comme Medal : Ctrl+molette = zoom autour du curseur, molette = défiler. */
+   Molette = zoom autour du curseur, Maj+molette (ou geste horizontal) = défiler. */
 const tlScroll = $('#tl-scroll');
 let tlZoom = 1;
 function setZoom(z, x) {
@@ -1114,9 +1114,9 @@ function setZoom(z, x) {
 }
 $('#tl-fit').addEventListener('click', () => setZoom(1, 0));
 tlScroll.addEventListener('wheel', e => {
-  if (!E.dur || (!e.ctrlKey && tlZoom <= 1)) return; // pas zoomé : la molette fait défiler la page
+  if (!E.dur || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // horizontal : défilement natif
   e.preventDefault();
-  if (!e.ctrlKey) { tlScroll.scrollLeft += e.deltaX || e.deltaY; return; }
+  if (e.shiftKey) { tlScroll.scrollLeft += e.deltaY; return; }
   setZoom(tlZoom * Math.exp(-e.deltaY / 300), e.clientX - tlScroll.getBoundingClientRect().left);
 }, { passive: false });
 tlScroll.addEventListener('scroll', filmLater, { passive: true }); // vignettes nouvellement visibles d'abord
