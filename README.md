@@ -61,6 +61,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   Les favoris ne sont jamais touchés.
 - Réglages enregistrés à chaque changement. Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
   zone de notification.
+- **Icône** blanche en veille, rouge pendant l'enregistrement (zone de notification et barre des tâches).
 
 Vidéos : `%USERPROFILE%\Videos\Clippy\{Sessions,Clips,Captures,Supprimés}`. Réglages : `%APPDATA%\Clippy\config.json`.
 

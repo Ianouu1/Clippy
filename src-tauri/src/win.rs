@@ -467,6 +467,17 @@ pub fn local_stamp() -> String {
     format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 
+/// Tauri ne change que la petite icône (titre) : la barre des tâches prend la grande, on y met la même.
+pub fn big_icon_from_small(hwnd: isize) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, ICON_BIG, ICON_SMALL, WM_GETICON, WM_SETICON};
+    let h = HWND(hwnd as *mut _);
+    unsafe {
+        let icon = SendMessageW(h, WM_GETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(0)));
+        SendMessageW(h, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(icon.0)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

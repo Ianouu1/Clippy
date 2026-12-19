@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{include_image, AppHandle, Emitter, Listener, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
 type Sh<'a> = State<'a, Arc<Shared>>;
 
@@ -301,6 +301,19 @@ fn apply_autostart(on: bool) {
     let _ = c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).creation_flags(recorder::NO_WINDOW).status();
 }
 
+/// Blanche en veille, rouge pendant l'enregistrement : zone de notification, fenêtre et barre des tâches. Sur le fil principal.
+fn set_icons(app: &AppHandle, rec: bool) {
+    if let Some(t) = app.tray_by_id("tray") {
+        let _ = t.set_icon(Some(if rec { include_image!("icons/tray-rec.png") } else { include_image!("icons/tray-veille.png") }));
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_icon(if rec { include_image!("icons/app-rec.png") } else { include_image!("icons/64x64.png") });
+        if let Ok(h) = w.hwnd() {
+            win::big_icon_from_small(h.0 as isize);
+        }
+    }
+}
+
 /// La fenêtre est détruite à la fermeture (WebView2 libère sa RAM) et recréée à la demande.
 fn open_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -314,6 +327,7 @@ fn open_window(app: &AppHandle) {
         .min_inner_size(900.0, 600.0)
         .focused(std::env::var_os("CLIPPY_NOFOCUS").is_none()) // tests : ne pas voler le focus au jeu
         .build();
+    set_icons(app, app.state::<Arc<Shared>>().recording_path().is_some());
 }
 
 // shortcut: chemin du dépôt figé à la compilation, à revoir si Clippy tourne un jour sur un autre PC
@@ -440,7 +454,7 @@ fn main() {
             let rec = MenuItem::with_id(app, "rec", "Enregistrer / Arrêter", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             TrayIconBuilder::with_id("tray")
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(include_image!("icons/tray-veille.png"))
                 .tooltip("Clippy")
                 .menu(&Menu::with_items(app, &[&open, &rec, &quit_i])?)
                 .show_menu_on_left_click(false)
@@ -456,6 +470,12 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            // On lit l'état dans le message et on passe la main sans attendre : `status` est parfois émis avec le verrou de `rec` tenu.
+            let hi = h.clone();
+            app.listen_any("status", move |e| {
+                let (app, rec) = (hi.clone(), e.payload().contains("\"recording\":true"));
+                let _ = hi.run_on_main_thread(move || set_icons(&app, rec));
+            });
             overlay::create(&h);
             recorder::warm_up(shared.cfg());
             recorder::spawn(h.clone(), shared.clone());
