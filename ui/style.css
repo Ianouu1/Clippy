@@ -255,7 +255,7 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 
 /* Frise collée sous la découpe : bande d'images (10-54 px), puis l'onde du mélange (58-80 px),
    ou, pistes dépliées, une ligne de 24 px par source à partir de 56 px. La colonne de gauche suit la même grille. */
-.tlrow { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: start; }
+.tlrow { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 10px; align-items: start; }
 .tlside { display: grid; grid-template-rows: 56px 24px; align-items: center; }
 .tlrow.split .tlside { grid-template-rows: 30px 26px auto; }
 .tlside > .heads { align-self: start; }
@@ -295,7 +295,7 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .row:hover { background: var(--hover); }
 .row.on { background: var(--raise); }
 .row span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mklist { flex-direction: row; flex-wrap: wrap; max-height: none; margin-left: 180px; }
+.mklist { flex-direction: row; flex-wrap: wrap; max-height: none; margin-left: 206px; }
 .mklist:empty { display: none; }
 .mklist .row { background: var(--panel); border: 1px solid var(--line); }
 .mklist .row b { color: var(--mk); margin-right: 4px; }

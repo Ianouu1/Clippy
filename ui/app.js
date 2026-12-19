@@ -611,9 +611,14 @@ $('#tl-split').addEventListener('click', () => { localStorage.split = localStora
 // 0-255 = -60…0 dB ; le mélange se fait en amplitude, puis on revient à l'échelle en dB.
 const amp = v => (v ? 10 ** ((v / 255 * 60 - 60) / 20) : 0);
 const fromAmp = a => (a > 0.001 ? Math.max(0, Math.min(1, (20 * Math.log10(a) + 60) / 60)) : 0);
-function bins(p, W) {
+// Pixels à dessiner : la partie visible de la frise, plus un écran de chaque côté (zoomée, elle fait jusqu'à 30 000 px).
+function seen(W) {
+  const k = W / (tl.offsetWidth || 1), l = tlScroll.scrollLeft, w = tlScroll.clientWidth;
+  return [Math.max(0, Math.floor((l - w) * k)), Math.min(W, Math.ceil((l + 2 * w) * k))];
+}
+function bins(p, W, [x0, x1]) {
   const n = p.length, per = n / W, out = new Uint8Array(W);
-  for (let x = 0; x < W; x++) {
+  for (let x = x0; x < x1; x++) {
     let v = 0;
     for (let i = Math.floor(x * per), e = Math.max(i + 1, Math.floor((x + 1) * per)); i < e && i < n; i++) v = Math.max(v, p[i]);
     out[x] = v;
@@ -632,10 +637,10 @@ function drawWave() {
   const ids = trIdx(), tw = E.tw && ids.every(i => E.tw[i]?.length) ? E.tw : null, split = tl.classList.contains('split');
   drawLanes(tw, ids, split);
   if (!W || !E.dur || split) return;
-  const bs = tw && ids.map(i => bins(tw[i], W)), pk = !tw && E.peaks?.length && bins(E.peaks, W);
+  const vis = seen(W), bs = tw && ids.map(i => bins(tw[i], W, vis)), pk = !tw && E.peaks?.length && bins(E.peaks, W, vis);
   if (!bs && !pk) return;
   g.fillStyle = '#ecebe84d';
-  for (let x = 0; x < W; x++) {
+  for (let x = vis[0]; x < vis[1]; x++) {
     const v = bs ? fromAmp(bs.reduce((s, b, k) => s + amp(b[x]) * E.trVol[ids[k]], 0)) : pk[x] / 255, h = Math.max(1, v * H);
     g.fillRect(x, (H - h) / 2, 1, h);
   }
@@ -677,7 +682,7 @@ function closeFilm() {
 function drawLanes(tw, ids, split) {
   const [g, W, , dpr] = canvas(lanes);
   if (!W || !split) return;
-  const L = 24 * dpr, H = 20 * dpr, r = 4 * dpr;
+  const L = 24 * dpr, H = 20 * dpr, r = 4 * dpr, vis = seen(W);
   ids.forEach((i, k) => {
     const y0 = k * L + 2 * dpr, c = trColor(i), on = E.trVol[i] > 0;
     g.fillStyle = '#1d1e21';
@@ -687,10 +692,11 @@ function drawLanes(tw, ids, split) {
     if (!tw) return;
     g.fillStyle = c + (on ? 'd9' : '33');
     const pad = 2 * dpr, hh = H - 2 * pad;
-    bins(tw[i], W).forEach((v, x) => { const h = fromAmp(amp(v) * Math.max(E.trVol[i], 0.3)) * hh; if (h >= 1) g.fillRect(x, y0 + pad + (hh - h) / 2, 1, h); });
+    const b = bins(tw[i], W, vis);
+    for (let x = vis[0]; x < vis[1]; x++) { const h = fromAmp(amp(b[x]) * Math.max(E.trVol[i], 0.3)) * hh; if (h >= 1) g.fillRect(x, y0 + pad + (hh - h) / 2, 1, h); }
   });
 }
-new ResizeObserver(drawWave).observe(wave);
+new ResizeObserver(drawWave).observe($('#tl')); // pas l'onde : masquée quand les pistes sont dépliées, elle ne signale plus rien
 
 function closeEditor() {
   E.m = null;
@@ -1119,6 +1125,7 @@ tlScroll.addEventListener('wheel', e => {
   if (e.shiftKey) { tlScroll.scrollLeft += e.deltaY; return; }
   setZoom(tlZoom * Math.exp(-e.deltaY / 300), e.clientX - tlScroll.getBoundingClientRect().left);
 }, { passive: false });
+tlScroll.addEventListener('scroll', drawWave, { passive: true });
 tlScroll.addEventListener('scroll', filmLater, { passive: true }); // vignettes nouvellement visibles d'abord
 // Zoomé : la frise suit la tête de lecture quand elle sort de la zone visible.
 function followHead() {
