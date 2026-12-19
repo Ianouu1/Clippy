@@ -777,8 +777,9 @@ $('#ed-more').addEventListener('click', e => menu(e.currentTarget, [
   ['Supprimer', deleteOpen, 'danger'],
 ]));
 // Début / Fin : boutons « ici » et champs au clavier (m:ss.d ou h:mm:ss.d, ou des secondes ; Entrée pour valider).
-const setIn = t => { E.inT = clamp(t, 0, E.outT - 0.1); drawRange(); };
-const setOut = t => { E.outT = clamp(t, E.inT + 0.1, E.dur); drawRange(); };
+// Points croisés, comme en montage : un début posé après la fin repousse la fin au bout de la vidéo ; une fin posée avant le début ramène le début à 0.
+const setIn = t => { E.inT = clamp(t, 0, E.dur - 0.1); if (E.outT < E.inT + 0.1) E.outT = E.dur; drawRange(); };
+const setOut = t => { E.outT = clamp(t, 0.1, E.dur); if (E.inT > E.outT - 0.1) E.inT = 0; drawRange(); };
 $('#set-in').addEventListener('click', e => { e.preventDefault(); setIn(V.currentTime); });
 $('#set-out').addEventListener('click', e => { e.preventDefault(); setOut(V.currentTime); });
 const parseT = s => {
@@ -1214,8 +1215,8 @@ document.addEventListener('keydown', e => {
     case 'l': seek(t + 10); break;
     case ',': V.pause(); seek(t - step); break;
     case '.': V.pause(); seek(t + step); break;
-    case 'i': E.inT = Math.min(t, E.outT - 0.1); drawRange(); break;
-    case 'o': E.outT = Math.max(t, E.inT + 0.1); drawRange(); break;
+    case 'i': setIn(t); break;
+    case 'o': setOut(t); break;
     case 'n': stepMarker(1); break;
     case 'p': stepMarker(-1); break;
     case 'm': addMarker(); break;
