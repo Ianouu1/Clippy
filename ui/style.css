@@ -200,8 +200,6 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 #editor .ed-tc input { width: 7ch; padding: 2px 0; border: 0; background: none; font: 12px var(--mono); user-select: text; }
 .ed-tc-b { border: 0; border-radius: 3px; background: var(--raise); color: var(--muted); padding: 2px 8px; font: 600 11px var(--mono); cursor: pointer; }
 .ed-tc-b:hover { background: #35383d; color: var(--text); }
-.ed-cut .quick { display: inline-flex; }
-.ed-cut .quick button { padding: 5px 8px; }
 #loop-sel.on { color: var(--text); background: #ecebe81f; }
 
 /* Panneau de droite : nom, format en cartes, options discrètes, bouton principal */

@@ -978,16 +978,6 @@ function setLoop(on) {
   if (on) { V.currentTime = E.inT; V.play().catch(() => {}); }
 }
 $('#loop-sel').addEventListener('click', () => setLoop(!E.loopSel));
-/* Longueurs rapides : les N secondes avant la tête de lecture (les touches de clip de Medal font pareil). */
-$('#quick').addEventListener('click', e => {
-  const b = e.target.closest('[data-q]');
-  if (!b || !E.dur) return;
-  const t = V.currentTime > 1 ? V.currentTime : E.dur;
-  E.inT = Math.max(0, t - +b.dataset.q);
-  E.outT = Math.max(t, E.inT + 0.1);
-  drawRange();
-  setLoop(true);
-});
 
 function drawMarks() {
   const box = $('#tl-marks'), hb = $('#hud-marks'), ms = markers();
