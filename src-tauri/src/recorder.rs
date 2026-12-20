@@ -618,6 +618,8 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         cmd.args(["-map", &format!("[a{t}]"), &format!("-metadata:s:a:{t}"), &format!("title={label}")]);
     }
     cmd.args(&video);
+    // -shortest garde 10 s d'images brutes par défaut : 3,2 Go en 4K60. Le son n'a que 0,1 s de retard.
+    cmd.args(["-shortest_buf_duration", "0.5"]);
     cmd.args(["-g", &gop, "-c:a", "libopus", "-b:a", "96k", "-b:a:0", "160k", "-flags", "+global_header", "-shortest", "-f", "tee", &tee]);
     let ffmpeg_log = std::fs::File::create(crate::config::data_dir().join("ffmpeg.log"))?;
     let mut child = cmd
