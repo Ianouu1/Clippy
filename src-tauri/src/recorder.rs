@@ -459,15 +459,17 @@ fn start_error(e: std::io::Error) -> String {
     }
 }
 
+/// `big` : plus de 1080p, NVENC en réglage léger (en 4K avec GTA, p5 sature l'encodeur et la vidéo prend du retard).
 /// Encodeurs vidéo essayés dans l'ordre ; le premier qui marche avec la source est gardé (une seule fois par source).
-fn encoder_candidates(cfg: &Config) -> Vec<Vec<String>> {
+fn encoder_candidates(cfg: &Config, big: bool) -> Vec<Vec<String>> {
     let q = cfg.quality.to_string();
     let enc = |pre: &str| {
         let mut a: Vec<&str> = if pre.is_empty() { vec![] } else { vec!["-filter:v", pre] };
         a.extend(["-c:v", &cfg.encoder]);
         if cfg.encoder.contains("nvenc") {
             // Qualité constante, plafonnée pour les scènes très chargées. Mesuré sur GTA : CQ 34 ≈ 10 Mb/s, VMAF 88.
-            a.extend(["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", &q, "-b:v", "0", "-maxrate", "20M", "-bufsize", "40M"]);
+            let (preset, tune) = if big { ("p1", "ll") } else { ("p5", "hq") };
+            a.extend(["-preset", preset, "-tune", tune, "-rc", "vbr", "-cq", &q, "-b:v", "0", "-maxrate", "20M", "-bufsize", "40M"]);
         } else {
             // shortcut: réglages qualité seulement pour NVENC, à étendre si un jour GPU AMD/Intel.
             a.extend(["-b:v", "0"]);
@@ -540,11 +542,11 @@ fn try_ffmpeg(cfg: &Config, src: &str, args: &[String]) -> std::io::Result<()> {
 }
 
 /// Arguments vidéo (filtre + encodeur) qui marchent pour cette source. `key` regroupe les sources équivalentes.
-fn video_args(cfg: &Config, src: &str, key: &str) -> Vec<String> {
+fn video_args(cfg: &Config, src: &str, key: &str, big: bool) -> Vec<String> {
     static CHOSEN: Mutex<Vec<(String, usize)>> = Mutex::new(vec![]);
     let mut chosen = CHOSEN.lock().unwrap();
     let key = format!("{key} {} {}", cfg.encoder, cfg.quality);
-    let all = encoder_candidates(cfg);
+    let all = encoder_candidates(cfg, big);
     if let Some((_, i)) = chosen.iter().find(|c| c.0 == key) {
         return all[*i].clone();
     }
@@ -558,7 +560,7 @@ fn video_args(cfg: &Config, src: &str, key: &str) -> Vec<String> {
 pub fn warm_up(cfg: Config) {
     std::thread::spawn(move || {
         let src = format!("ddagrab=output_idx=0:framerate={}", cfg.fps);
-        video_args(&cfg, &src, &src);
+        video_args(&cfg, &src, &src, false);
     });
 }
 
@@ -581,7 +583,8 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     if src.starts_with("ddagrab") {
         check_screen(cfg, &src)?;
     }
-    let video = video_args(cfg, &src, &key);
+    let m = fg.monitor;
+    let video = video_args(cfg, &src, &key, (m.right - m.left) * (m.bottom - m.top) > 1920 * 1200);
     let (ext, fmt) = container(&video);
     let file = format!("{game} {}.{ext}", win::local_stamp());
     let path = dir.join(&file);
@@ -704,7 +707,9 @@ fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, range
 pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     let levels = rec.audio.take().map(|a| {
         let l = a.levels.clone();
-        a.stop(); // ferme stdin : avec -shortest, ffmpeg finalise le fichier
+        // Ferme stdin : avec -shortest, ffmpeg finalise le fichier. À part : si ffmpeg est en retard et ne lit plus
+        // le son, l'arrêt attendrait sans fin et le délai ci-dessous ne jouerait jamais.
+        std::thread::spawn(move || a.stop());
         l
     });
     let deadline = Instant::now() + Duration::from_secs(20);

@@ -235,7 +235,8 @@ fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<Once
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(10));
         let target = (start.elapsed().as_secs_f64() * RATE as f64) as usize;
-        let n = target.saturating_sub(lag + written);
+        // 1 s à la fois : après un long blocage de ffmpeg, rattraper d'un coup prenait des Go de mémoire.
+        let n = target.saturating_sub(lag + written).min(RATE);
         if n == 0 {
             continue;
         }
