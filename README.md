@@ -19,6 +19,9 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   (GTX 10/16, RTX 20/30, RX 5000/6000…), copie entre deux cartes (portables), et en dernier recours le processeur
   (x264). AV1/VP9 donnent un `.webm`, H.264 un `.mkv`. Mesuré sur GTA en AV1 : ~1,6 % d'un cœur CPU,
   encodeur GPU 2 %, ~10 Mb/s (≈ 4,5 Go/h) en qualité 34, VMAF 88.
+- **Jeu au-delà de 1080p** (télé 4K) : Clippy capture la fenêtre du jeu et la réduit en 1080p sur la carte graphique,
+  ce qui ne ralentit presque pas le jeu. Windows 10 affiche alors un cadre jaune de 2 pixels au bord de l'écran,
+  absent de la vidéo. Si cette capture échoue, il filme l'écran en pleine résolution.
 - **Changement d'écran** : si la fenêtre du jeu passe sur un autre écran (ex. écran → télé), la capture bascule
   dessus en ~4 s (nouvelle session à la suite, sans trou).
 - **Écran en HDR** : enregistré en SDR avec ffmpeg 9.1. Un ffmpeg trop ancien (6.0) en est incapable : Clippy le dit

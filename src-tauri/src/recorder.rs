@@ -571,7 +571,18 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     // Fenêtre : Windows Graphics Capture (suit la fenêtre même cachée par une autre), dimensions arrondies au pair.
     let screen = format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps);
     let area = window.then(|| win::window_area_on(fg.hwnd, fg.monitor)).flatten();
-    let (src, key) = if window && win::window_capture_borderless() {
+    let m = fg.monitor;
+    let (mw, mh) = (m.right - m.left, m.bottom - m.top);
+    let big = mw * mh > 1920 * 1200;
+    // Jeu au-delà de 1080p : sa fenêtre, réduite en 1080p par la carte. Filmer l'écran 4K prend plus de la moitié
+    // du GPU au jeu ; en échange, Windows 10 dessine un cadre jaune de 2 px à l'écran (absent de la vidéo).
+    let small = (big && !window && pid.is_some())
+        .then(|| format!("gfxcapture=hwnd={}:max_framerate={}:width={}:height=1080:resize_mode=scale_aspect", fg.hwnd as usize, cfg.fps, (1080 * mw / mh) & !1))
+        .filter(|s| try_ffmpeg(cfg, s, &["-c:v".into(), "wrapped_avframe".into()]).is_ok());
+    let big = big && small.is_none();
+    let (src, key) = if let Some(s) = small {
+        (s, "game".to_string())
+    } else if window && win::window_capture_borderless() {
         (format!("gfxcapture=hwnd={}:max_framerate={}:width=-2:height=-2", fg.hwnd as usize, cfg.fps), "window".to_string())
     } else if let Some((x, y, w, h)) = area {
         // Windows 10 : la capture de fenêtre impose un cadre jaune, on filme donc l'écran recadré sur la fenêtre.
@@ -583,8 +594,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     if src.starts_with("ddagrab") {
         check_screen(cfg, &src)?;
     }
-    let m = fg.monitor;
-    let video = video_args(cfg, &src, &key, (m.right - m.left) * (m.bottom - m.top) > 1920 * 1200);
+    let video = video_args(cfg, &src, &key, big);
     let (ext, fmt) = container(&video);
     let file = format!("{game} {}.{ext}", win::local_stamp());
     let path = dir.join(&file);
