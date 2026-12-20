@@ -136,6 +136,35 @@ impl Shared {
     }
 }
 
+/// Ajoute une ligne à `clippy.log`, sauf si c'est la même que la précédente ; dit si elle est nouvelle.
+fn log(msg: &str) -> bool {
+    use std::io::Write;
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap();
+    if *last == msg {
+        return false;
+    }
+    *last = msg.to_string();
+    if let Ok(mut f) = std::fs::File::options().create(true).append(true).open(crate::config::data_dir().join("clippy.log")) {
+        let _ = writeln!(f, "{} {msg}", win::local_stamp());
+    }
+    true
+}
+
+/// Démarrage automatique raté : prévient une seule fois, les essais suivants restent muets.
+fn start_failed(app: &AppHandle, cfg: &Config, mon: windows::Win32::Foundation::RECT, e: &std::io::Error) {
+    if !log(&format!("démarrage impossible : {e}")) {
+        return;
+    }
+    if cfg.overlay {
+        let why = if e.to_string() == HDR { "Coupe le HDR de cet écran" } else { "Capture de l'écran impossible" };
+        crate::overlay::show(app, mon, "end", "Pas d'enregistrement", why);
+    }
+    if cfg.sounds {
+        win::play(win::Sound::Error);
+    }
+}
+
 fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -180,6 +209,8 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         if died || game_gone {
             let rec = guard.take().unwrap();
             drop(guard);
+            let why = if game_gone { "jeu fermé".into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
+            log(&format!("fin de {} ({why})", rec.path.display()));
             rec.overlay(app, &cfg, false);
             let _ = app.emit("status", sh.status());
             finish(app, sh, rec);
@@ -198,7 +229,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
                     let (app, sh) = (app.clone(), sh.clone());
                     std::thread::spawn(move || finish(&app, &sh, old));
                 }
-                Err(e) => eprintln!("changement d'écran : {e}"),
+                Err(e) => start_failed(app, &cfg, fg.monitor, &e),
             }
         } else {
             rec.moved_to = now_on;
@@ -229,7 +260,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
                     let _ = app.emit("status", sh.status());
                     let _ = app.emit("media-changed", ());
                 }
-                Err(e) => eprintln!("démarrage impossible : {e}"),
+                Err(e) => start_failed(app, &cfg, f.monitor, &e),
             }
         }
         Some(f) => *candidate = Some(f.pid),
@@ -325,6 +356,7 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
     match current {
         Some(rec) => {
             // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
+            log(&format!("fin de {} (arrêt à la main)", rec.path.display()));
             sh.dismissed.store(false, Ordering::Relaxed);
             *sh.ignored.lock().unwrap() = if rec.pid.is_some() { Some(rec.fg.clone()) } else { win::foreground() };
             rec.overlay(app, &sh.cfg(), false);
@@ -472,25 +504,39 @@ fn container(video: &[String]) -> (&'static str, &'static str) {
     if video.iter().any(|a| a.contains("264")) { ("mkv", "matroska") } else { ("webm", "webm") }
 }
 
-fn encoder_works(cfg: &Config, src: &str, args: &[String]) -> bool {
-    let child = Command::new(&cfg.ffmpeg)
+const HDR: &str = "l'écran est en HDR, désactive le HDR de cet écran dans les paramètres d'affichage de Windows";
+
+/// L'écran donne-t-il des images 8 bits maintenant ? Pas en HDR, ni pendant un changement de mode d'affichage.
+fn check_screen(cfg: &Config, src: &str) -> std::io::Result<()> {
+    try_ffmpeg(cfg, src, &["-c:v".into(), "wrapped_avframe".into()]).map_err(|e| {
+        if e.to_string().contains("output format unavailable") { std::io::Error::other(HDR) } else { e }
+    })
+}
+
+/// Quelques images de `src` avec ces arguments ; l'erreur porte le message de ffmpeg.
+fn try_ffmpeg(cfg: &Config, src: &str, args: &[String]) -> std::io::Result<()> {
+    let mut child = Command::new(&cfg.ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", src])
         .args(args)
         .args(["-frames:v", "3", "-f", "null", "-"])
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .creation_flags(NO_WINDOW)
-        .spawn();
-    let Ok(mut child) = child else { return false };
+        .spawn()?;
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(8) {
         if let Ok(Some(st)) = child.try_wait() {
-            return st.success();
+            if st.success() {
+                return Ok(());
+            }
+            let mut e = String::new();
+            let _ = std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut e);
+            return Err(std::io::Error::other(e.trim().to_string()));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     let _ = child.kill();
-    false
+    Err(std::io::Error::other("ffmpeg ne répond pas"))
 }
 
 /// Arguments vidéo (filtre + encodeur) qui marchent pour cette source. `key` regroupe les sources équivalentes.
@@ -502,7 +548,8 @@ fn video_args(cfg: &Config, src: &str, key: &str) -> Vec<String> {
     if let Some((_, i)) = chosen.iter().find(|c| c.0 == key) {
         return all[*i].clone();
     }
-    let i = (0..all.len()).find(|&i| encoder_works(cfg, src, &all[i])).unwrap_or(0);
+    // Rien ne marche : premier choix, sans le retenir (l'écran changeait peut-être de mode).
+    let Some(i) = (0..all.len()).find(|&i| try_ffmpeg(cfg, src, &all[i]).is_ok()) else { return all[0].clone() };
     chosen.push((key, i));
     all[i].clone()
 }
@@ -531,6 +578,9 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     } else {
         (screen.clone(), screen)
     };
+    if src.starts_with("ddagrab") {
+        check_screen(cfg, &src)?;
+    }
     let video = video_args(cfg, &src, &key);
     let (ext, fmt) = container(&video);
     let file = format!("{game} {}.{ext}", win::local_stamp());
@@ -569,11 +619,11 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     }
     cmd.args(&video);
     cmd.args(["-g", &gop, "-c:a", "libopus", "-b:a", "96k", "-b:a:0", "160k", "-flags", "+global_header", "-shortest", "-f", "tee", &tee]);
-    let log = std::fs::File::create(crate::config::data_dir().join("ffmpeg.log"))?;
+    let ffmpeg_log = std::fs::File::create(crate::config::data_dir().join("ffmpeg.log"))?;
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(log)
+        .stderr(ffmpeg_log)
         .creation_flags(NO_WINDOW | BELOW_NORMAL)
         .spawn()?;
 
@@ -600,6 +650,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         moved_to: None,
     };
     rec.save_meta(false, 0.0);
+    log(&format!("début de {}", rec.path.display()));
     Ok(rec)
 }
 
@@ -741,4 +792,21 @@ pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
         eprintln!("selftest: done");
         app.exit(0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Dépend de l'écran branché : `cargo test screen_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn screen_probe() {
+        let cfg = Config::default().normalized();
+        for s in win::screens() {
+            let t = Instant::now();
+            let r = check_screen(&cfg, &format!("ddagrab=output_idx={}:framerate=60", s.idx));
+            println!("écran {} {}x{} : {r:?} en {:?}", s.idx + 1, s.w, s.h, t.elapsed());
+            assert!(r.is_ok() || r.unwrap_err().to_string() == HDR);
+        }
+    }
 }

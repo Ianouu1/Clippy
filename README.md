@@ -21,6 +21,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   encodeur GPU 2 %, ~10 Mb/s (≈ 4,5 Go/h) en qualité 34, VMAF 88.
 - **Changement d'écran** : si la fenêtre du jeu passe sur un autre écran (ex. écran → télé), la capture bascule
   dessus en ~4 s (nouvelle session à la suite, sans trou).
+- **HDR non géré** : un écran en HDR n'est pas enregistré. Clippy le dit une fois à l'écran, réessaie en silence et
+  démarre dès que le HDR est coupé.
 - L'enregistrement s'arrête quand le process du jeu se ferme (Alt+F4 compris). Arrêter à la main met le jeu
   en pause : le bouton devient « Reprendre ».
 - **Pistes audio séparées** (WASAPI, Opus) : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro,
