@@ -157,7 +157,7 @@ fn start_failed(app: &AppHandle, cfg: &Config, mon: windows::Win32::Foundation::
         return;
     }
     if cfg.overlay {
-        let why = if e.to_string() == HDR { "Coupe le HDR de cet écran" } else { "Capture de l'écran impossible" };
+        let why = if e.to_string() == HDR { "HDR : ffmpeg trop ancien" } else { "Capture de l'écran impossible" };
         crate::overlay::show(app, mon, "end", "Pas d'enregistrement", why);
     }
     if cfg.sounds {
@@ -504,9 +504,9 @@ fn container(video: &[String]) -> (&'static str, &'static str) {
     if video.iter().any(|a| a.contains("264")) { ("mkv", "matroska") } else { ("webm", "webm") }
 }
 
-const HDR: &str = "l'écran est en HDR, désactive le HDR de cet écran dans les paramètres d'affichage de Windows";
+const HDR: &str = "l'écran est en HDR et ce ffmpeg est trop ancien pour le capturer : installe la version 9.1 ou coupe le HDR";
 
-/// L'écran donne-t-il des images 8 bits maintenant ? Pas en HDR, ni pendant un changement de mode d'affichage.
+/// L'écran donne-t-il des images 8 bits maintenant ? Pas en HDR avec un vieux ffmpeg (6.0), ni pendant un changement de mode d'affichage.
 fn check_screen(cfg: &Config, src: &str) -> std::io::Result<()> {
     try_ffmpeg(cfg, src, &["-c:v".into(), "wrapped_avframe".into()]).map_err(|e| {
         if e.to_string().contains("output format unavailable") { std::io::Error::other(HDR) } else { e }
