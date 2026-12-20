@@ -234,6 +234,76 @@ pub fn window_capture_borderless() -> bool {
     ok && String::from_utf16_lossy(&buf[..n]).parse::<u32>().unwrap_or(0) >= 22000
 }
 
+/// Copie en direct d'une fenêtre (miniature DWM, faite par la carte) dans une fenêtre à nous : sous Windows 10,
+/// le cadre jaune de la capture entoure cette copie, hors de l'écran, et plus le jeu.
+pub struct Mirror {
+    pub hwnd: isize,
+    thread: u32,
+}
+
+impl Mirror {
+    pub fn new(source: isize, w: i32, h: i32) -> Option<Mirror> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            let made = mirror_window(source, w, h);
+            let _ = tx.send(made.as_ref().ok().map(|h| Mirror { hwnd: h.0 as isize, thread: GetCurrentThreadId() }));
+            if made.is_err() {
+                return;
+            }
+            // Les fenêtres disparaissent avec ce fil, quand `Drop` envoie WM_QUIT.
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                windows::Win32::UI::WindowsAndMessaging::DispatchMessageW(&msg);
+            }
+        });
+        rx.recv().ok().flatten()
+    }
+}
+
+impl Drop for Mirror {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = PostThreadMessageW(self.thread, windows::Win32::UI::WindowsAndMessaging::WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+unsafe fn mirror_window(source: isize, w: i32, h: i32) -> windows::core::Result<HWND> {
+    use windows::core::w;
+    use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::Graphics::Dwm::{
+        DwmRegisterThumbnail, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, RegisterClassW, SetWindowPos, ShowWindow, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WNDCLASSW, WS_POPUP,
+    };
+    unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+    unsafe {
+        let class = w!("ClippyMirror");
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), lpszClassName: class, ..Default::default() });
+        // Un propriétaire caché évite le bouton dans la barre des tâches ; le style « outil » est refusé par la capture.
+        let owner = CreateWindowExW(WINDOW_EX_STYLE(0), class, w!("Clippy"), WS_POPUP, 0, 0, 1, 1, None, None, None, None)?;
+        // Un pixel doit rester sur un écran, sinon la capture échoue : coin bas de l'écran le plus à droite.
+        let r = screens().into_iter().map(|s| s.rect).max_by_key(|r| r.right).unwrap_or_default();
+        let win = CreateWindowExW(WINDOW_EX_STYLE(0), class, w!("Clippy"), WS_POPUP, r.right - 1, r.bottom - 1, w, h, Some(owner), None, None, None)?;
+        let _ = ShowWindow(win, SW_SHOWNOACTIVATE);
+        SetWindowPos(win, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)?;
+        let thumb = DwmRegisterThumbnail(win, HWND(source as *mut _))?;
+        let props = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination: RECT { left: 0, top: 0, right: w, bottom: h },
+            opacity: 255,
+            fVisible: true.into(),
+            fSourceClientAreaOnly: true.into(),
+            ..Default::default()
+        };
+        DwmUpdateThumbnailProperties(thumb, &props)?;
+        Ok(win)
+    }
+}
+
 /// Partie visible de la fenêtre (sans l'ombre invisible de Windows), relative à son écran, dimensions paires.
 pub fn window_area_on(hwnd: isize, monitor: RECT) -> Option<(i32, i32, i32, i32)> {
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};

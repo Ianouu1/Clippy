@@ -49,6 +49,8 @@ pub struct Rec {
     /// Fenêtre suivie et écran capturé ; `moved_to` = nouvel écran vu une fois (on attend confirmation).
     fg: win::Foreground,
     moved_to: Option<windows::Win32::Foundation::RECT>,
+    /// Copie du jeu que ffmpeg filme : doit vivre aussi longtemps que lui.
+    mirror: Option<win::Mirror>,
 }
 
 impl Rec {
@@ -575,9 +577,12 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     let (mw, mh) = (m.right - m.left, m.bottom - m.top);
     let big = mw * mh > 1920 * 1200;
     // Jeu au-delà de 1080p : sa fenêtre, réduite en 1080p par la carte. Filmer l'écran 4K prend plus de la moitié
-    // du GPU au jeu ; en échange, Windows 10 dessine un cadre jaune de 2 px à l'écran (absent de la vidéo).
-    let small = (big && !window && pid.is_some())
-        .then(|| format!("gfxcapture=hwnd={}:max_framerate={}:width={}:height=1080:resize_mode=scale_aspect", fg.hwnd as usize, cfg.fps, (1080 * mw / mh) & !1))
+    // du GPU au jeu. Windows 10 entoure de jaune ce qui est capturé : on capture donc une copie hors de l'écran.
+    let game_window = big && !window && pid.is_some();
+    let sw = (1080 * mw / mh) & !1;
+    let mirror = if game_window && !win::window_capture_borderless() { win::Mirror::new(fg.hwnd, sw, 1080) } else { None };
+    let small = game_window
+        .then(|| format!("gfxcapture=hwnd={}:max_framerate={}:width={sw}:height=1080:resize_mode=scale_aspect", mirror.as_ref().map_or(fg.hwnd, |m| m.hwnd) as usize, cfg.fps))
         .filter(|s| try_ffmpeg(cfg, s, &["-c:v".into(), "wrapped_avframe".into()]).is_ok());
     let big = big && small.is_none();
     let (src, key) = if let Some(s) = small {
@@ -663,6 +668,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         game,
         fg: fg.clone(),
         moved_to: None,
+        mirror,
     };
     rec.save_meta(false, 0.0);
     log(&format!("début de {}", rec.path.display()));
@@ -733,6 +739,7 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
             _ => std::thread::sleep(Duration::from_millis(100)),
         }
     };
+    rec.mirror = None;
     rec.ended.store(true, Ordering::Relaxed);
     let _ = app.emit("status", sh.status());
     let cfg = sh.cfg();
@@ -814,6 +821,18 @@ pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Filme la copie d'une vraie fenêtre ouverte : `cargo test mirror -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn mirror() {
+        let cfg = Config::default().normalized();
+        let src = win::windows().into_iter().find(|w| !w.minimized).expect("une fenêtre ouverte");
+        let m = win::Mirror::new(src.hwnd, 1920, 1080).expect("copie");
+        let grab = format!("gfxcapture=hwnd={}:max_framerate=60:width=1920:height=1080", m.hwnd as usize);
+        try_ffmpeg(&cfg, &grab, &["-c:v".into(), "wrapped_avframe".into()]).unwrap();
+        println!("copie de {} filmée", src.exe);
+    }
+
     /// Dépend de l'écran branché : `cargo test screen_probe -- --ignored --nocapture`.
     #[test]
     #[ignore]
