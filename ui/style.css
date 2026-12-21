@@ -151,6 +151,10 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .stage:fullscreen { max-height: none; border-radius: 0; aspect-ratio: auto; }
 #ed-fav.fav { color: var(--mk); }
+#ed-ren { color: #7cb7ff; }
+#ed-dir { color: #e8b84a; }
+#ed-del { color: #ff8a8d; }
+#ed-del:hover { background: var(--rec); color: #fff; }
 #ed-left { flex: none; font-size: 12px; }
 /* Barre de lecture au survol */
 .hud { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 12px 8px; background: linear-gradient(transparent, #000c); opacity: 0; transition: opacity .18s; }
