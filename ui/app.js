@@ -55,7 +55,8 @@ function menu(anchor, items) {
   menuEl.innerHTML = items.map(([l, , k], i) => `<button data-i="${i}" class="${k || ''}">${esc(l)}</button>`).join('');
   menuEl.onclick = e => { const b = e.target.closest('button'); if (!b) return; menuEl.hidden = true; items[+b.dataset.i][1](); };
   menuEl.hidden = false;
-  const r = anchor.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  const w = menuEl.offsetWidth, h = menuEl.offsetHeight; // anchor : un bouton, ou {x, y} pour un clic droit
+  const r = anchor.getBoundingClientRect?.() ?? { right: anchor.x + w, top: anchor.y, bottom: anchor.y - 4 };
   menuEl.style.left = clamp(r.right - w, 4, innerWidth - w - 4) + 'px';
   menuEl.style.top = (r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
 }
@@ -335,6 +336,21 @@ function renderSide() {
   }
   pane.innerHTML = h;
 }
+pane.addEventListener('contextmenu', e => {
+  const t = e.target.closest('[data-open]'), m = t && S[S.list][t.dataset.open];
+  if (!m || m.recording) return;
+  e.preventDefault();
+  const open = () => E.m?.path === m.path || openEditor(m);
+  menu({ x: e.clientX, y: e.clientY }, [
+    ['Renommer', () => { open(); renameOpen(); }],
+    ['Ouvrir le dossier', () => call('reveal', { path: m.path })],
+    ['Supprimer', async () => {
+      if (E.m?.path === m.path) return deleteOpen();
+      if (!await confirmDelete([m])) return;
+      if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
+    }, 'danger'],
+  ]);
+});
 pane.addEventListener('click', e => {
   const t = e.target.closest('[data-open], [data-filter], [data-sec], [data-all], [data-trash]');
   if (!t) return;
@@ -382,7 +398,17 @@ grid.addEventListener('click', async e => {
   else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'discord') shareCard(el, m);
-  else if (act === 'more') menu(e.target.closest('button'), [
+  else if (act === 'more') cardMenu(e.target.closest('button'), el, m);
+  else openEditor(m);
+});
+grid.addEventListener('contextmenu', e => {
+  const el = e.target.closest('.card');
+  if (!el || el.classList.contains('live') || e.target.tagName === 'INPUT') return;
+  e.preventDefault();
+  cardMenu({ x: e.clientX, y: e.clientY }, el, S[S.list][el.dataset.i]);
+});
+function cardMenu(at, el, m) {
+  menu(at, [
     ['Renommer', () => { stopPreview(); rename(el, m); }],
     ['Ouvrir le dossier', () => call('reveal', { path: m.path })],
     ['Supprimer', async () => {
@@ -391,8 +417,7 @@ grid.addEventListener('click', async e => {
       if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
     }, 'danger'],
   ]);
-  else openEditor(m);
-});
+}
 
 /* Copier pour Discord depuis la carte : l'état s'affiche sur la vignette, pas dans un coin de l'écran. */
 async function shareCard(el, m) {
@@ -771,11 +796,9 @@ async function deleteOpen() {
   show(S.list); // libère le fichier avant de le supprimer
   if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
 }
-$('#ed-more').addEventListener('click', e => menu(e.currentTarget, [
-  ['Renommer', renameOpen],
-  ['Ouvrir le dossier', () => E.m && call('reveal', { path: E.m.path })],
-  ['Supprimer', deleteOpen, 'danger'],
-]));
+$('#ed-ren').addEventListener('click', renameOpen);
+$('#ed-dir').addEventListener('click', () => E.m && call('reveal', { path: E.m.path }));
+$('#ed-del').addEventListener('click', deleteOpen);
 // Début / Fin : boutons « ici » et champs au clavier (m:ss.d ou h:mm:ss.d, ou des secondes ; Entrée pour valider).
 // Points croisés, comme en montage : un début posé après la fin repousse la fin au bout de la vidéo ; une fin posée avant le début ramène le début à 0.
 const setIn = t => { E.inT = clamp(t, 0, E.dur - 0.1); if (E.outT < E.inT + 0.1) E.outT = E.dur; drawRange(); };
@@ -1226,6 +1249,7 @@ document.addEventListener('keydown', e => {
     case 'f': toggleFull(); break;
     case 'r': setLoop(!E.loopSel); break;
     case 'f2': renameOpen(); break;
+    case 'delete': deleteOpen(); break;
     default: return;
   }
   e.preventDefault();
