@@ -263,9 +263,8 @@ fn reveal(sh: Sh, path: PathBuf) -> Result<(), String> {
     if !p.starts_with(root) {
         return Err("Fichier hors du dossier Clippy".into());
     }
-    let mut arg = std::ffi::OsString::from("/select,");
-    arg.push(&path);
-    std::process::Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
+    // Seul le chemin est entre guillemets : avec « "/select,C:\a b" » (ce que fait .arg), l'Explorateur ouvre Documents.
+    std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
