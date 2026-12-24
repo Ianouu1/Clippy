@@ -9,7 +9,7 @@
 </head>
 <body>
 <nav class="rail">
-  <b class="logo">Clippy</b>
+  <svg class="logo" role="img" aria-label="Clippy" xmlns="http://www.w3.org/2000/svg" viewBox="11 11 42 42"><g transform="translate(32 32) scale(.76) translate(-31 -32)"><path d="M47.6 16.4A22 22 0 1 0 47.6 47.6" fill="none" stroke="#ecebe8" stroke-width="9" stroke-linecap="round"/><circle cx="32" cy="32" r="7" fill="none" stroke="#ecebe8" stroke-width="4"/></g></svg>
   <button class="nav" data-view="sessions"><i>&#xE81C;</i>Sessions</button>
   <button class="nav on" data-view="clips"><i>&#xE8B2;</i>Clips</button>
   <button class="nav" data-view="settings"><i>&#xE713;</i>Réglages</button>
@@ -140,44 +140,42 @@
 
 
     <section id="settings" class="view" hidden>
-      <div class="filtres secs" id="secs"></div>
+      <div class="filtres secs" id="secs">
+        <button class="filtre" data-sec="s-rec">Enregistrement</button><button class="filtre" data-sec="s-clip">Clips et raccourcis</button><button class="filtre" data-sec="s-detect">Jeux</button><button class="filtre" data-sec="s-store">Stockage</button><button class="filtre" data-sec="s-sys">Système</button>
+      </div>
       <form id="cfg" class="cfg" autocomplete="off">
-        <fieldset id="s-rec"><legend>Enregistrement</legend>
-          <label class="r"><span>Images par seconde</span><select name="fps"><option>30</option><option>60</option><option>120</option><option>144</option></select></label>
-          <label class="r"><span>Qualité <span class="mono" id="q-val"></span></span><span class="qual"><input type="range" name="quality" min="18" max="45" step="1"><span class="scale"><span>Max</span><span>Équilibrée</span><span>Légère</span></span></span></label>
-        </fieldset>
-        <fieldset id="s-keys"><legend>Raccourcis</legend>
-          <label class="r"><span>Repère</span><span class="hk-row"><input class="hk" name="markerHotkey" readonly placeholder="Désactivé"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button></span></label>
-          <label class="r"><span>Clip instantané</span><span class="hk-row"><input class="hk" name="clipHotkey" readonly placeholder="Désactivé"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button></span></label>
-          <label class="r m-ss"><span>Fin du clip</span><span class="hk-row"><input class="hk" name="clipEndHotkey" readonly placeholder="Même touche" title="Vide : la touche de clip sert aussi à finir"><button type="button" class="btn flat icon hk-x" title="Même touche que le début">✕</button></span></label>
-          <label class="r"><span>Démarrer / arrêter</span><span class="hk-row"><input class="hk" name="recordHotkey" readonly placeholder="Désactivé"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button></span></label>
-        </fieldset>
-        <fieldset id="s-clip"><legend>Clips instantanés</legend>
-          <label class="r"><span>Mode</span><select name="clipMode"><option value="last">1 appui : les dernières secondes</option><option value="startstop">2 appuis : début puis fin</option></select></label>
-          <label class="r m-last"><span>Secondes avant</span><input type="number" name="clipBefore" min="1" max="600"></label>
-          <label class="r m-last"><span>Secondes après</span><input type="number" name="clipAfter" min="0" max="600"></label>
-          <label class="r m-ss"><span>Secondes ajoutées avant</span><input type="number" name="clipPreroll" min="0" max="600" title="Ajoutées avant le 1er appui"></label>
-        </fieldset>
-        <fieldset id="s-audio"><legend>Audio</legend>
+        <fieldset id="s-rec" aria-label="Enregistrement">
+          <div class="r"><span>Qualité</span><span class="seg"><label><input type="radio" name="quality" value="22">Max</label><label><input type="radio" name="quality" value="28">Haute</label><label><input type="radio" name="quality" value="34">Équilibrée</label><label title="Fichiers les plus petits"><input type="radio" name="quality" value="40">Légère</label></span></div>
+          <div class="r"><span>Images par seconde</span><span class="seg"><label><input type="radio" name="fps" value="30">30</label><label><input type="radio" name="fps" value="60">60</label><label><input type="radio" name="fps" value="120">120</label><label><input type="radio" name="fps" value="144">144</label></span></div>
           <label class="r"><span>Micro</span><select name="mic"><option value="">Aucun</option></select></label>
+          <label class="r" title="5 secondes en haut à droite, invisible dans la vidéo"><span>Bandeau en jeu au début et à la fin</span><input type="checkbox" class="sw" name="overlay"></label>
+          <label class="r"><span>Sons de confirmation</span><input type="checkbox" class="sw" name="sounds"></label>
         </fieldset>
-        <fieldset id="s-detect"><legend>Détection des jeux</legend>
-          <label class="r top"><span>Toujours enregistrer</span><textarea name="whitelist" rows="3" placeholder="GTA5.exe" spellcheck="false" title="Un .exe par ligne. Les jeux plein écran sont détectés tout seuls."></textarea></label>
-          <label class="r top"><span>Ne jamais enregistrer</span><textarea name="blacklist" rows="3" placeholder="chrome.exe" spellcheck="false" title="Un .exe par ligne"></textarea></label>
+        <fieldset id="s-clip" aria-label="Clips et raccourcis">
+          <div class="r"><label for="k-recordHotkey">Démarrer / arrêter l'enregistrement</label><span class="hk-row"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button><input class="hk" id="k-recordHotkey" name="recordHotkey" readonly placeholder="Désactivé"></span></div>
+          <div class="r"><label for="k-markerHotkey">Poser un repère</label><span class="hk-row"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button><input class="hk" id="k-markerHotkey" name="markerHotkey" readonly placeholder="Désactivé"></span></div>
+          <div class="r"><span>Clip instantané</span><span class="seg"><label title="Un appui garde ce qui vient de se passer"><input type="radio" name="clipMode" value="last">Dernières secondes</label><label title="Un appui au début, un à la fin"><input type="radio" name="clipMode" value="startstop">Début puis fin</label></span></div>
+          <div class="r"><label for="k-clipHotkey">Touche du clip</label><span class="hk-row"><button type="button" class="btn flat icon hk-x" title="Désactiver">✕</button><input class="hk" id="k-clipHotkey" name="clipHotkey" readonly placeholder="Désactivé"></span></div>
+          <div class="r m-ss"><label for="k-clipEndHotkey">Touche de fin</label><span class="hk-row"><button type="button" class="btn flat icon hk-x" title="Même touche que le début">✕</button><input class="hk" id="k-clipEndHotkey" name="clipEndHotkey" readonly placeholder="Même touche"></span></div>
+          <label class="r m-last"><span>Avant l'appui</span><span class="unit"><input type="number" name="clipBefore" min="1" max="600"> s</span></label>
+          <label class="r m-last"><span>Après l'appui</span><span class="unit"><input type="number" name="clipAfter" min="0" max="120"> s</span></label>
+          <label class="r m-ss"><span>Ajouté avant le début</span><span class="unit"><input type="number" name="clipPreroll" min="0" max="120"> s</span></label>
         </fieldset>
-        <fieldset id="s-store"><legend>Stockage</legend>
+        <fieldset id="s-detect" aria-label="Jeux" class="duo">
+          <label><span>Toujours enregistrer</span><textarea name="whitelist" placeholder="GTA5.exe" spellcheck="false" title="Un .exe par ligne. Les jeux plein écran sont détectés tout seuls."></textarea></label>
+          <label><span>Ne jamais enregistrer</span><textarea name="blacklist" placeholder="chrome.exe" spellcheck="false" title="Un .exe par ligne"></textarea></label>
+        </fieldset>
+        <fieldset id="s-store" aria-label="Stockage">
           <label class="r"><span>Dossier</span><input name="videosDir" spellcheck="false"></label>
-          <label class="r"><span>Supprimer les sessions après</span><span class="unit"><input type="number" name="sessionMaxDays" min="0" step="1" title="0 = jamais. Les favoris sont gardés."> jours</span></label>
           <label class="r"><span>Limite des sessions</span><span class="unit"><input type="number" name="maxStorageGb" min="1" step="1" title="Au-delà, les plus anciennes sont supprimées, sauf les favoris"> Go</span></label>
+          <label class="r"><span>Supprimer les sessions après</span><span class="unit"><input type="number" name="sessionMaxDays" min="0" step="1" title="0 = jamais. Les favoris sont gardés."> jours</span></label>
           <label class="r"><span>Supprimer les clips après</span><span class="unit"><input type="number" name="clipMaxDays" min="0" step="1" title="0 = jamais. Ils vont dans Supprimés récemment (30 jours). Les favoris sont gardés."> jours</span></label>
         </fieldset>
-        <fieldset id="s-sys"><legend>Système</legend>
-          <label class="chk"><input type="checkbox" name="autostart"> Lancer Clippy au démarrage de Windows</label>
-          <label class="chk"><input type="checkbox" name="sounds"> Sons de confirmation</label>
-          <label class="chk" title="5 secondes en haut à droite, invisible dans la vidéo"><input type="checkbox" name="overlay"> Bandeau en jeu au début et à la fin</label>
+        <fieldset id="s-sys" aria-label="Système">
+          <label class="r"><span>Lancer Clippy au démarrage de Windows</span><input type="checkbox" class="sw" name="autostart"></label>
           <label class="r"><span>Encodeur</span><input name="encoder" spellcheck="false"></label>
           <label class="r"><span>Chemin de ffmpeg</span><input name="ffmpeg" spellcheck="false"></label>
-          <div class="r"><span>Version 0.1.0</span><button type="button" class="btn" id="update" title="Recompile depuis le dépôt, installe et relance (environ 2 min 30)" style="justify-self:start">Mettre à jour</button></div>
+          <div class="r"><span>Version 0.1.0</span><button type="button" class="btn" id="update" title="Recompile depuis le dépôt, installe et relance">Mettre à jour</button></div>
         </fieldset>
       </form>
     </section>

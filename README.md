@@ -66,7 +66,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 - **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (d'abord les sessions de Supprimés récemment,
   puis les plus vieilles) ; clips envoyés dans Supprimés récemment après N jours (désactivé par défaut).
   Les favoris ne sont jamais touchés.
-- Réglages enregistrés à chaque changement. Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
+- Réglages en cinq onglets (Enregistrement, Clips et raccourcis, Jeux, Stockage, Système), enregistrés à chaque changement. Qualité : Max, Haute, Équilibrée ou Légère (22, 28, 34, 40 pour l'encodeur). Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
   zone de notification.
 - **Icône** blanche en veille, rouge pendant l'enregistrement (zone de notification et barre des tâches).
 

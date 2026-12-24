@@ -1392,28 +1392,30 @@ $('#trim').addEventListener('click', async () => {
 
 /* ---------- settings ---------- */
 const F = $('#cfg');
-const QUAL = [[22, 'max'], [27, 'haute'], [33, 'équilibrée'], [38, 'réduite'], [99, 'légère']];
-const showQual = () => {
-  const v = +F.elements.quality.value;
-  $('#q-val').textContent = `· ${v} (${QUAL.find(([lim]) => v <= lim)[1]})`;
+// La qualité enregistrée (ex. 32) prend la place du choix le plus proche : enregistrer un autre réglage ne la change pas.
+const setQual = v => {
+  const r = [...F.elements.quality];
+  r.forEach(x => { x.value = x.defaultValue; });
+  const n = r.reduce((a, b) => (Math.abs(b.value - v) < Math.abs(a.value - v) ? b : a));
+  n.value = v;
+  n.checked = true;
 };
-F.elements.quality.addEventListener('input', showQual);
 
 function fillForm(c) {
   for (const [k, v] of Object.entries(c)) {
     const el = F.elements[k];
-    if (!el) continue;
+    if (!el || k === 'quality') continue;
     if (el.type === 'checkbox') el.checked = !!v;
     else el.value = Array.isArray(v) ? v.join('\n') : v ?? '';
   }
-  showQual();
+  setQual(c.quality);
 }
 
 function readForm() {
   const c = { ...S.cfg };
   for (const el of F.elements) {
     const k = el.name, old = S.cfg[k];
-    if (!k) continue;
+    if (!k || (el.type === 'radio' && !el.checked)) continue;
     c[k] = el.type === 'checkbox' ? el.checked
       : Array.isArray(old) ? el.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
       : typeof old === 'number' || el.type === 'number' ? Number(el.value)
@@ -1439,8 +1441,7 @@ const showClipMode = () => {
   for (const el of F.querySelectorAll('.m-ss')) el.hidden = !ss;
   for (const el of F.querySelectorAll('.m-last')) el.hidden = ss;
 };
-F.elements.clipMode.addEventListener('change', showClipMode);
-for (const b of F.querySelectorAll('.hk-x')) b.addEventListener('click', () => { b.previousElementSibling.value = ''; saveCfg(); });
+for (const b of F.querySelectorAll('.hk-x')) b.addEventListener('click', () => { b.nextElementSibling.value = ''; saveCfg(); });
 
 async function saveCfg() {
   if (!S.cfg) return;
@@ -1454,7 +1455,7 @@ async function saveCfg() {
 }
 F.addEventListener('submit', e => e.preventDefault());
 $('#update').addEventListener('click', () => call('update'));
-F.addEventListener('change', e => { if (!e.target.classList.contains('hk')) saveCfg(); });
+F.addEventListener('change', e => { showClipMode(); if (!e.target.classList.contains('hk')) saveCfg(); });
 
 // Hotkey capture: focus the field, press a combo.
 for (const inp of F.querySelectorAll('.hk')) {
@@ -1477,8 +1478,12 @@ for (const inp of F.querySelectorAll('.hk')) {
 
 /* ---------- init ---------- */
 for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => show(b.dataset.view));
-$('#secs').innerHTML = [...F.querySelectorAll('fieldset')].map(x => `<button class="filtre" data-sec="${x.id}">${x.querySelector('legend').textContent}</button>`).join('');
-$('#secs').addEventListener('click', e => { const b = e.target.closest('[data-sec]'); if (b) document.getElementById(b.dataset.sec).scrollIntoView({ block: 'start' }); });
+const showSec = id => {
+  for (const f of F.querySelectorAll('fieldset')) f.hidden = f.id !== id;
+  for (const b of $('#secs').children) { b.classList.toggle('on', b.dataset.sec === id); b.setAttribute('aria-pressed', b.dataset.sec === id); }
+};
+$('#secs').addEventListener('click', e => { const b = e.target.closest('[data-sec]'); if (b) showSec(b.dataset.sec); });
+showSec('s-rec');
 
 (async () => {
   S.cfg = await call('get_config') || null;
