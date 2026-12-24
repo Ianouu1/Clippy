@@ -34,7 +34,7 @@ function toast(msg, err) {
 
 // Invoke wrapper: errors become a toast and the call resolves to undefined.
 async function call(cmd, args) {
-  try { return await invoke(cmd, args); } catch (e) { toast(String(e), true); }
+  try { return await invoke(cmd, args); } catch (e) { toast(String(e), e !== 'Export annulé'); }
 }
 
 function ask(text, ok = 'Supprimer') {
@@ -1133,7 +1133,7 @@ function drawOut() {
   const rate = E.m?.duration ? E.m.size / E.m.duration : 0;
   for (const el of document.querySelectorAll('#modes .sz[data-k]')) el.textContent = rate && d > 0 ? '~' + fmtSize(rate * d) : '';
   $('#trim').hidden = S.list !== 'clips' || n > 1 || mode() === 'gif';
-  $('#export').textContent = n < 2 ? `Créer le ${mode() === 'gif' ? 'GIF' : 'clip'} · ${fmtDur(d)}`
+  if (E.exp == null) $('#export').textContent = n < 2 ? `Créer le ${mode() === 'gif' ? 'GIF' : 'clip'} · ${fmtDur(d)}`
     : $('#merge').checked ? `Créer 1 clip · ${fmtDur(d)}` : `Créer ${n} clips · ${fmtDur(d)}`;
 }
 function addSeg() {
@@ -1174,6 +1174,7 @@ tlScroll.addEventListener('wheel', e => {
   e.preventDefault();
   if (e.shiftKey) { tlScroll.scrollLeft += e.deltaY; return; }
   setZoom(tlZoom * Math.exp(-e.deltaY / 300), e.clientX - tlScroll.getBoundingClientRect().left);
+  hover(e);
 }, { passive: false });
 tlScroll.addEventListener('scroll', drawWave, { passive: true });
 tlScroll.addEventListener('scroll', filmLater, { passive: true }); // vignettes nouvellement visibles d'abord
@@ -1197,8 +1198,9 @@ function tlMove(e) {
     E.outT = E.inT + len;
     return drawRange();
   }
-  if (E.drag === 'in') E.inT = Math.min(t, E.outT - 0.1);
-  else E.outT = Math.max(t, E.inT + 0.1);
+  // La vidéo montre l'image de la coupe pendant qu'on tire la poignée.
+  if (E.drag === 'in') seek(E.inT = Math.min(t, E.outT - 0.1), true);
+  else seek(E.outT = Math.max(t, E.inT + 0.1), true);
   drawRange();
 }
 tl.addEventListener('pointerdown', e => {
@@ -1209,9 +1211,9 @@ tl.addEventListener('pointerdown', e => {
   const whole = E.inT <= 0 && E.outT >= E.dur;
   E.drag = e.target.dataset.h || (e.target.id === 'tl-range' && !whole ? 'move' : 'seek');
   tl.setPointerCapture(e.pointerId);
-  // Comme Medal : pause pendant qu'on fait glisser la tête, reprise au lâcher.
-  E.resume = E.drag === 'seek' && !V.paused;
-  if (E.resume) V.pause();
+  // Comme Medal : pause pendant qu'on fait glisser la tête, reprise au lâcher. Une poignée reste en pause sur la coupe, sauf en boucle.
+  E.resume = !V.paused && (E.drag === 'seek' || (E.drag !== 'move' && E.loopSel));
+  if (E.drag !== 'move') V.pause();
   if (E.drag === 'move') {
     const r = tl.getBoundingClientRect();
     E.grab = { x: e.clientX, off: (e.clientX - r.left) / r.width * E.dur - E.inT, moved: false };
@@ -1220,10 +1222,23 @@ tl.addEventListener('pointerdown', e => {
   tlMove(e);
 });
 tl.addEventListener('pointermove', e => { if (E.drag) tlMove(e); });
+// Temps sous la souris, posé sur la bande d'images : au-dessus, il cacherait la durée de la sélection.
+const hov = $('#tl-hov');
+function hover(e) {
+  const r = tl.getBoundingClientRect(), b = tlScroll.getBoundingClientRect(), x = clamp(e.clientX, Math.max(r.left, b.left), Math.min(r.right, b.right));
+  hov.hidden = !E.dur;
+  if (!E.dur) return;
+  const t = (x - r.left) / r.width * E.dur;
+  hov.textContent = E.dur / r.width < 0.5 ? fmtT(t) : fmtDur(t); // dixièmes seulement si un pixel est assez fin
+  hov.style.left = x + 'px';
+  hov.style.top = r.top + 12 + 'px';
+}
+tl.addEventListener('pointermove', hover);
+tl.addEventListener('pointerleave', () => { hov.hidden = true; });
 for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, e => {
   // Simple clic dans la sélection (sans glisser) : déplace la tête de lecture, comme ailleurs sur la frise.
   if (ev === 'pointerup' && E.drag === 'move' && !E.grab.moved) { E.drag = 'seek'; tlMove(e); }
-  if (E.drag === 'seek') seek(pos()); // l'image exacte
+  if (E.drag && E.drag !== 'move') seek(pos()); // l'image exacte
   if (E.resume) V.play().catch(() => {});
   E.drag = null;
   E.resume = false;
@@ -1411,16 +1426,28 @@ function exportArgs(m) {
   }
   return { src: m.path, ranges, merge: n > 1 && $('#merge').checked, crop, mode: mode(), name: $('#clip-name').value.trim(), tracks };
 }
-$('#export').addEventListener('click', async e => {
-  const b = e.currentTarget, m = E.m, n = E.segs.length;
+/* Pendant un export, le bouton principal montre l'avancement et sert à annuler (E.exp = % ou null). */
+function drawExp(p) {
+  const b = $('#export');
+  E.exp = p;
+  b.classList.toggle('exp', p != null);
+  b.style.setProperty('--p', (p ?? 0) + '%');
+  $('#trim').disabled = p != null;
+  if (p != null) b.textContent = `Annuler · ${p} %`;
+}
+async function exportClip(args) {
+  drawExp(0);
+  const out = await call('export_clip', args);
+  drawExp(null);
+  drawOut();
+  return out;
+}
+$('#export').addEventListener('click', async () => {
+  if (E.exp != null) return call('cancel_export');
+  const m = E.m, n = E.segs.length;
   if (!m || (!n && E.outT - E.inT < 0.1)) return;
   const args = exportArgs(m);
-  b.disabled = true;
-  b.classList.add('busy');
-  b.textContent = 'Création…';
-  const out = await call('export_clip', args);
-  b.disabled = false;
-  b.classList.remove('busy');
+  const out = await exportClip(args);
   if (out) m.clipped = [...(m.clipped || []), ...args.ranges];
   if (out && E.m === m) { E.segs = []; drawMarks(); drawHead(); }
   drawSegs();
@@ -1433,16 +1460,12 @@ $('#export').addEventListener('click', async e => {
 });
 
 /* Découper sur place (le « Save » de Medal) : le clip coupé prend le nom, le favori et les repères de l'original. */
-$('#trim').addEventListener('click', async e => {
-  const b = e.currentTarget, m = E.m;
+$('#trim').addEventListener('click', async () => {
+  const m = E.m;
   if (!m || E.segs.length > 1) return;
   const args = exportArgs(m), [[s, end]] = args.ranges;
   if (s <= 0.05 && end >= E.dur - 0.05 && !args.crop && !args.tracks) return toast('La sélection couvre déjà tout le clip.');
-  b.disabled = true;
-  b.classList.add('busy');
-  const out = await call('export_clip', { ...args, name: m.name });
-  b.disabled = false;
-  b.classList.remove('busy');
+  const out = await exportClip({ ...args, name: m.name });
   if (!out || E.m !== m) return;
   show(S.list); // libère le fichier avant de le déplacer
   const p = await call('replace_clip', { path: m.path, with: out[0], start: s, end });
@@ -1551,6 +1574,7 @@ for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', (
   await loadMedia();
   listen('media-changed', loadMediaSoon);
   listen('status', e => applyStatus(e.payload));
+  listen('export-progress', e => { if (E.exp != null) drawExp(e.payload); });
   // « Ouvrir » sur le bandeau « Clip prêt » : le clip s'ouvre dans l'éditeur.
   const openAsked = async () => {
     const p = await call('take_open');

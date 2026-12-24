@@ -47,9 +47,6 @@ input[type=range], input[type=checkbox], input[type=radio] { accent-color: var(-
 .btn.icon { padding: 5px 9px; line-height: 1; }
 .btn.wide { width: 100%; padding: 8px; }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.busy { position: relative; }
-.btn.busy::after { content: ""; position: absolute; right: 10px; top: calc(50% - 6px); width: 12px; height: 12px; border: 2px solid #0003; border-top-color: #111; border-radius: 50%; animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Barre du haut */
 .bar { display: flex; align-items: center; gap: 12px; padding: 0 10px; border-bottom: 1px solid var(--line); min-width: 0; }
@@ -227,6 +224,7 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .ed-link:hover { text-decoration: underline; }
 .ed-go { justify-content: center; padding: 9px; }
 .btn.primary.ed-go { margin-top: 4px; font-size: 14px; }
+.btn.primary.exp { background: linear-gradient(90deg, #ffffff38 var(--p), transparent var(--p)), var(--raise); color: var(--text); border-color: var(--line2); }
 .seg { display: flex; border: 1px solid var(--line2); border-radius: 4px; overflow: hidden; }
 .seg button, .seg label { flex: 1; border: 0; background: none; padding: 5px 0; text-align: center; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .seg button + button, .seg label + label { border-left: 1px solid var(--line2); }
@@ -275,6 +273,7 @@ main { min-width: 0; min-height: 0; overflow: hidden; }
 .tl-seg { position: absolute; top: 8px; bottom: 0; background: #ecebe814; border-top: 3px solid #8d8b87; pointer-events: none; }
 .tl-range { position: absolute; top: 8px; bottom: 0; border: 2px solid var(--text); background: #ecebe812; border-radius: 3px; cursor: grab; }
 .tl-range:active { cursor: grabbing; }
+.tl-hov { position: fixed; z-index: 5; transform: translateX(-50%); padding: 2px 6px; background: #000; border-radius: 3px; font-size: 12px; pointer-events: none; }
 /* Durée de la sélection, lisible sans regarder ailleurs */
 .tl-range::after { content: attr(data-d); position: absolute; left: 50%; top: -1px; transform: translate(-50%, -100%); padding: 0 6px; border-radius: 3px 3px 0 0; background: var(--text); color: #111; font: 600 11px/16px var(--mono); white-space: nowrap; }
 /* Poignées hors de la sélection (la gauche avant le début, la droite après la fin) : une sélection courte reste un cadre fin. */

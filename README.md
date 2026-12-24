@@ -51,11 +51,11 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 
 - **Clips et Sessions** : favoris, renommage, sélection multiple (Ctrl/Maj+clic, Ctrl+A, clic sur une date =
   toute la journée) et suppression groupée.
-- **Éditeur** (un clic sur un clip ou une session l'ouvre directement) : frise avec forme d'onde, **zoomable à la molette** (Maj+molette pour défiler, Ctrl+0 ou « Tout voir » pour revenir, la frise suit la lecture), annuler / refaire (Ctrl+Z / Ctrl+Y), « Réinitialiser » la sélection, sélection qu'on déplace d'un bloc en la faisant glisser, repères posés (touche en jeu ou + Repère),
+- **Éditeur** (un clic sur un clip ou une session l'ouvre directement) : frise avec forme d'onde, **zoomable à la molette** (Maj+molette pour défiler, Ctrl+0 ou « Tout voir » pour revenir, la frise suit la lecture), temps affiché sous la souris, vidéo qui montre l'image de la coupe pendant qu'on tire une poignée, annuler / refaire (Ctrl+Z / Ctrl+Y), « Réinitialiser » la sélection, sélection qu'on déplace d'un bloc en la faisant glisser, repères posés (touche en jeu ou + Repère),
   barre de lecture au survol de la vidéo (repères cliquables dessus), « Garder les 15 s / 30 s / 1 min », sélection en boucle (R),
   segments multiples exportés à part ou fusionnés, pistes audio dépliables sous la frise (forme d'onde grise ; dépliée, une ligne et une couleur par piste, volume réglé en glissant sur son en-tête, pastille pour la couper), recadrage
   16:9 / 9:16 / 1:1 / 4:5, capture PNG sans perte (S), raccourcis J/K/L, ← / → (1 s), Maj+← / → (1 image), I/O, N/P/M, F2, F.
-- **Export** : Rapide (sans réencodage), Compatible (H.264), Léger (AV1), **Discord** (H.264 sous 10 Mo,
+- **Export** (avancement sur le bouton, un clic l'annule) : Rapide (sans réencodage), Compatible (H.264), Léger (AV1), **Discord** (H.264 sous 10 Mo,
   copié dans le presse-papiers : Ctrl+V dans Discord, sans ajouter de clip à la liste ; aussi en un clic sur
   n'importe quel clip, qui est envoyé tel quel s'il passe déjà) et **GIF** (copié aussi). Sur un clip, « Découper »
   remplace le clip par la sélection (même nom, favori et repères gardés ; l'original va dans Supprimés récemment).

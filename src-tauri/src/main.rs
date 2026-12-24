@@ -11,6 +11,7 @@ use config::Config;
 use recorder::{Shared, Status};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -111,6 +112,14 @@ fn toggle_recording(app: AppHandle, sh: Sh) -> Result<Status, String> {
     recorder::toggle(&app, &sh)
 }
 
+/// Export de l'éditeur à arrêter (un seul à la fois : le bouton devient « Annuler »).
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn cancel_export() {
+    CANCEL.store(true, Ordering::Relaxed);
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn export_clip(
@@ -127,20 +136,37 @@ async fn export_clip(
     let src = owned(&sh, &src)?;
     let cfg = sh.cfg();
     let (session, done) = (src.clone(), ranges.clone());
+    let bar = app.clone();
+    CANCEL.store(false, Ordering::Relaxed);
     let out = tauri::async_runtime::spawn_blocking(move || {
         let game = media::read_meta(&src).game;
         let parts: Vec<_> = ranges.iter().map(|&(s, e)| (src.clone(), s, e)).collect();
         let groups: Vec<Vec<_>> = if merge || parts.len() == 1 { vec![parts] } else { parts.into_iter().map(|p| vec![p]).collect() };
         let n = groups.len();
-        groups
-            .into_iter()
-            .enumerate()
-            .map(|(i, g)| {
-                let crop = crop.clone();
-                let name = if n > 1 && !name.is_empty() { format!("{name} {}", i + 1) } else { name.clone() };
-                media::export(&cfg, &g, crop, &mode, &name, tracks.as_deref(), &game)
-            })
-            .collect::<Result<Vec<_>, _>>()
+        let total: f64 = ranges.iter().map(|(s, e)| e - s).sum();
+        let (mut before, mut made) = (0.0, vec![]);
+        for (i, g) in groups.into_iter().enumerate() {
+            let name = if n > 1 && !name.is_empty() { format!("{name} {}", i + 1) } else { name.clone() };
+            let last = std::cell::Cell::new(-1);
+            let progress = |t: f64| {
+                let pct = ((before + t) / total * 100.0).clamp(0.0, 99.0) as i32;
+                if last.replace(pct) != pct {
+                    let _ = bar.emit_to("main", "export-progress", pct);
+                }
+                !CANCEL.load(Ordering::Relaxed)
+            };
+            match media::export(&cfg, &g, crop.clone(), &mode, &name, tracks.as_deref(), &game, &progress) {
+                Ok(p) => made.push(p),
+                Err(e) => {
+                    if e == media::CANCELLED {
+                        made.iter().for_each(|p: &PathBuf| media::remove(p)); // les clips déjà finis du même lot
+                    }
+                    return Err(e);
+                }
+            }
+            before += g.iter().map(|p| p.2 - p.1).sum::<f64>();
+        }
+        Ok(made)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -450,7 +476,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, list_sources, record_source, source_thumb, export_clip, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

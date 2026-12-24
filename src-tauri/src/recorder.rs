@@ -704,7 +704,7 @@ fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, range
             if used.first().is_some_and(|s| s.1 <= start + 0.5) {
                 let parts: Vec<_> = used.iter().map(|(f, s, e)| (f.clone(), (start - s).max(0.0), end.min(*e) - s)).collect();
                 let name = format!("{game} clip {}", win::local_stamp());
-                out = media::export(cfg, &parts, None, "copy", &name, None, game).ok();
+                out = media::export(cfg, &parts, None, "copy", &name, None, game, &|_| true).ok();
             }
             break;
         }
@@ -767,7 +767,7 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     }
     let pending: Vec<(f64, f64)> = rec.ranges.lock().unwrap().iter().filter(|r| r.state == State::Pending).map(|r| (r.start, r.end.min(duration))).collect();
     for (s, e) in pending {
-        let _ = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game);
+        let _ = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game, &|_| true);
     }
     let _ = std::fs::remove_dir_all(ring_dir(&rec.path));
     media::cleanup(&cfg, Some(&rec.path));

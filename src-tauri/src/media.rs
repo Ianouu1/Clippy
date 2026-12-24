@@ -108,6 +108,34 @@ fn run(mut c: Command) -> Result<(), String> {
     }
 }
 
+/// Erreur d'un export annulé par l'utilisateur (l'interface la reconnaît).
+pub const CANCELLED: &str = "Export annulé";
+
+/// Comme `run`, en suivant l'avancement (`-progress pipe:1`) : `progress` reçoit les secondes écrites et rend false pour annuler.
+fn run_progress(mut c: Command, progress: &dyn Fn(f64) -> bool) -> Result<(), String> {
+    use std::io::{BufRead, Read};
+    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg introuvable : {e}"))?;
+    let mut err = child.stderr.take().unwrap();
+    let err = std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = err.read_to_end(&mut b);
+        String::from_utf8_lossy(&b).into_owned()
+    });
+    let mut t = 0.0;
+    for l in std::io::BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
+        // « N/A » tant que rien n'est écrit : on garde la dernière valeur, l'annulation est vérifiée quand même.
+        t = l.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()).map_or(t, |us| us.max(0.0) / 1e6);
+        if !progress(t) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED.into());
+        }
+    }
+    let ok = child.wait().map_err(|e| e.to_string())?.success();
+    let err = err.join().unwrap_or_default();
+    if ok { Ok(()) } else { Err(err.lines().last().unwrap_or("ffmpeg a échoué").to_string()) }
+}
+
 pub fn make_thumb(cfg: &Config, path: &Path, duration: f64) {
     let mut c = ffmpeg(cfg);
     c.args(["-ss", &format!("{:.2}", (duration / 2.0).min(5.0))]).arg("-i").arg(path);
@@ -127,7 +155,9 @@ const DISCORD_BYTES: f64 = 9.5e6;
 /// discord (H.264 sous 10 Mo, dans un dossier temporaire hors de la liste, copié dans le presse-papiers),
 /// gif (dans Captures, copié aussi).
 /// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume)` ; None = piste 0 (tout).
-pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64)]>, game: &str) -> Result<PathBuf, String> {
+/// `progress` : voir `run_progress`.
+#[allow(clippy::too_many_arguments)]
+pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64)]>, game: &str, progress: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
     let duration: f64 = parts.iter().map(|p| p.2 - p.1).sum();
     if parts.is_empty() || parts.iter().any(|p| p.2 <= p.1) {
         return Err("Sélection vide".into());
@@ -165,7 +195,7 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
         .collect();
     std::fs::write(&list, text).map_err(|e| e.to_string())?;
     let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x & !1, k.y & !1));
-    let mut res = run(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 1.0));
+    let mut res = run_progress(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 1.0), progress);
     if mode == "discord" && res.is_ok() {
         // Débit constant visé, mais l'encodeur peut déborder un peu : on refait une passe plus basse.
         let size = std::fs::metadata(&out).map(|m| m.len() as f64).unwrap_or(0.0);
@@ -174,6 +204,9 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
         }
     }
     let _ = std::fs::remove_file(&list);
+    if res.is_err() {
+        let _ = std::fs::remove_file(&out); // morceau de clip illisible
+    }
     res?;
     if !matches!(mode, "gif" | "discord") {
         let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
@@ -189,6 +222,7 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
 #[allow(clippy::too_many_arguments)]
 fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str, tracks: Option<&[(usize, f64)]>, duration: f64, factor: f64) -> Command {
     let mut c = ffmpeg(cfg);
+    c.args(["-progress", "pipe:1"]);
     if mode != "copy" {
         c.args(["-hwaccel", "auto"]);
     }
@@ -294,7 +328,7 @@ pub fn share_discord(cfg: &Config, path: &Path) -> Result<(), String> {
         return Err("Durée inconnue".into());
     }
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    export(cfg, &[(path.to_path_buf(), 0.0, meta.duration)], None, "discord", &name, None, &meta.game).map(drop)
+    export(cfg, &[(path.to_path_buf(), 0.0, meta.duration)], None, "discord", &name, None, &meta.game, &|_| true).map(drop)
 }
 
 fn captures_dir(cfg: &Config) -> Result<PathBuf, String> {
@@ -846,6 +880,32 @@ fn trash_roundtrip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Export suivi puis annulé en route, avec une vidéo de synthèse : cargo test export_progress -- --ignored (demande ffmpeg).
+#[cfg(test)]
+#[test]
+#[ignore]
+fn export_progress() {
+    let dir = std::env::temp_dir().join("clippy-test-export");
+    let _ = std::fs::remove_dir_all(&dir);
+    let ffmpeg = Config::load().ffmpeg;
+    let cfg = Config { videos_dir: dir.display().to_string(), ffmpeg, ..Default::default() };
+    std::fs::create_dir_all(cfg.clips_dir().join(".clippy")).unwrap();
+    let src = dir.join("s.mkv");
+    let mut c = super::media::ffmpeg(&cfg);
+    c.args(["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=60:d=60", "-c:v", "libx264", "-preset", "ultrafast"]).arg(&src);
+    run(c).unwrap();
+    let seen = std::cell::RefCell::new(vec![]);
+    let go = |stop: f64| export(&cfg, &[(src.clone(), 0.0, 60.0)], None, "h264", "essai", None, "jeu", &|t| { seen.borrow_mut().push(t); t < stop });
+    assert_eq!(go(5.0).unwrap_err(), CANCELLED);
+    assert!(!cfg.clips_dir().join("essai.mp4").exists());
+    seen.borrow_mut().clear();
+    assert!(go(f64::MAX).unwrap().exists());
+    let s = seen.borrow();
+    assert!(s.windows(2).all(|w| w[0] <= w[1]) && *s.last().unwrap() > 59.0, "{s:?}");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Essai sur une vraie session : CLIPPY_TEST_DIR contient Sessions/s.webm (cargo test -- --ignored).
 #[cfg(test)]
 #[test]
@@ -861,7 +921,7 @@ fn real_exports() {
     for (mode, tracks) in [("discord", None), ("gif", None), ("h264", Some(vec![(1, 1.0), (3, 0.25)]))] {
         let t = std::time::Instant::now();
         let end = if mode == "gif" { 66.0 } else { 300.0 };
-        let out = export(&cfg, &[(s.clone(), 60.0, end)], None, mode, mode, tracks.as_deref(), "vodka").unwrap();
+        let out = export(&cfg, &[(s.clone(), 60.0, end)], None, mode, mode, tracks.as_deref(), "vodka", &|_| true).unwrap();
         println!("{mode}: {} octets, {:?}", std::fs::metadata(&out).unwrap().len(), t.elapsed());
     }
 }
