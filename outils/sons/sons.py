@@ -88,12 +88,12 @@ def ecrit(f, x, niveau):
     assert np.isfinite(x).all() and .08 < x.shape[1] / SR < .9, (f, x.shape)
     f.parent.mkdir(exist_ok=True); wavfile.write(f, SR, (x.T * 32767).astype(np.int16)); return x
 
-# Les anciens bips étaient à -22 (repère -24) : à volume mesuré égal, ces sons plus riches paraissent bien plus forts (avis de l'utilisateur), d'où 6 dB de moins.
+# Les anciens bips étaient à -22 (repère -24) : à volume mesuré égal, ces sons plus riches paraissent bien plus forts (avis de l'utilisateur), d'où 11 dB de moins (6 ne suffisaient pas).
 if __name__ == "__main__":
     for famille in (soufflet, lame, gosier):
         suite = []
         for nom, x in famille().items():
-            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, -30 if nom == "repere" else -28); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
+            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, -35 if nom == "repere" else -33); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
             s = np.abs(np.fft.rfft(m)) ** 2; h = np.fft.rfftfreq(len(m), 1 / SR); part = lambda a, b: s[(h >= a) & (h < b)].sum() / s.sum()
             print(f"{famille.__name__:10} {nom:7} {len(m) / SR:.2f} s  crête {20 * np.log10(np.abs(m).max()):5.1f} dB  attaque {np.argmax(np.abs(m) > .3 * np.abs(m).max()) / 48:4.0f} ms  <300 {part(0, 300):.0%}  300-2k {part(300, 2000):.0%}  >2k {part(2000, 24000):.0%}")
         wavfile.write(ICI / f"ecoute {famille.__name__}.wav", SR, (np.concatenate([suite[k] for k in (0, 2, 1, 3)], 1).T * 32767).astype(np.int16))      # début, repère, fin, erreur
