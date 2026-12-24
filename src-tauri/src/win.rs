@@ -496,13 +496,13 @@ pub enum Sound {
     Error,
 }
 
-/// Fabriqués par `outils/sons/sons.py` ; changer de famille : remplacer `soufflet` par `lame` ou `gosier`.
+/// Fabriqués par `outils/sons/sons.py` ; changer de famille : remplacer `gosier` par `soufflet` ou `lame`.
 fn wav(s: Sound) -> &'static [u8] {
     match s {
-        Sound::Start => include_bytes!("../../outils/sons/soufflet/debut.wav"),
-        Sound::Stop => include_bytes!("../../outils/sons/soufflet/fin.wav"),
-        Sound::Mark => include_bytes!("../../outils/sons/soufflet/repere.wav"),
-        Sound::Error => include_bytes!("../../outils/sons/soufflet/erreur.wav"),
+        Sound::Start => include_bytes!("../../outils/sons/gosier/debut.wav"),
+        Sound::Stop => include_bytes!("../../outils/sons/gosier/fin.wav"),
+        Sound::Mark => include_bytes!("../../outils/sons/gosier/repere.wav"),
+        Sound::Error => include_bytes!("../../outils/sons/gosier/erreur.wav"),
     }
 }
 
