@@ -506,11 +506,24 @@ fn wav(s: Sound) -> &'static [u8] {
     }
 }
 
-pub fn play(s: Sound) {
+/// Le son au volume demandé (0 à 100). Au carré : l'oreille entend une course régulière ; 100 = +12 dB.
+fn at_volume(s: Sound, volume: u32) -> Vec<u8> {
+    let gain = (volume as f32 / 50.0).powi(2);
+    let (head, pcm) = wav(s).split_at(44);
+    let mut out = head.to_vec();
+    out.extend(pcm.chunks_exact(2).flat_map(|b| ((i16::from_le_bytes([b[0], b[1]]) as f32 * gain) as i16).to_le_bytes()));
+    out
+}
+
+pub fn play(s: Sound, volume: u32) {
     use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-    // Lecture asynchrone depuis la mémoire : les octets font partie de l'exe, ils survivent à la lecture.
+    // Lecture asynchrone depuis la mémoire : le tampon doit survivre à la lecture, d'où l'arrêt du son en cours avant de le remplacer.
+    static PLAYING: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(vec![]);
+    let mut buf = PLAYING.lock().unwrap();
     unsafe {
-        let _ = PlaySoundW(windows::core::PCWSTR(wav(s).as_ptr().cast()), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        let _ = PlaySoundW(None, None, SND_NODEFAULT);
+        *buf = at_volume(s, volume);
+        let _ = PlaySoundW(windows::core::PCWSTR(buf.as_ptr().cast()), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
 }
 
@@ -630,6 +643,10 @@ mod tests {
             assert_eq!(&w[..4], b"RIFF");
             assert_eq!(u32::from_le_bytes(w[4..8].try_into().unwrap()) as usize, w.len() - 8);
             assert!(w.len() > 44 + 44_100 / 10); // au moins 0,1 s
+            assert_eq!(&w[36..40], b"data"); // en-tête de 44 octets, compté par `at_volume`
+            assert!(at_volume(s, 50) == w && at_volume(s, 0)[44..].iter().all(|b| *b == 0));
+            let peak = |w: &[u8]| w[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap();
+            assert!(peak(&at_volume(s, 100)) < 30_000); // pas de saturation
         }
     }
 

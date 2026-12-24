@@ -31,7 +31,7 @@ window.__TAURI__ = {
     invoke: async (cmd, args) => ({
       list_media: { clips, sessions, trash },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
-      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
+      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
       share_discord: null,
       audio_tracks: [],
@@ -56,6 +56,7 @@ const later = (f, t = 300) => setTimeout(f, t);
 const poster = () => later(() => { const v = document.getElementById('video'); v.poster = document.querySelector('.s.on img')?.getAttribute('src') || 't10.jpg'; }, 150);
 if (MODE0 === 'sel') later(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); });
 if (MODE0 === 'settings') later(() => go('settings'));
+if (MODE0 === 'son') later(() => { go('settings'); later(() => document.querySelector('[data-sec=s-son]').click()); });
 if (MODE0 === 'stockage') later(() => { go('settings'); later(() => document.getElementById('s-store').scrollIntoView()); });
 if (MODE0 === 'sessions') later(() => { go('sessions'); poster(); });
 if (MODE0 === 'grille') later(() => { go('sessions'); later(() => document.querySelector('[data-all]').click(), 100); });

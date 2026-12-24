@@ -28,6 +28,8 @@ pub struct Config {
     pub blacklist: Vec<String>,
     pub autostart: bool,
     pub sounds: bool,
+    /// Volume de ces sons, de 0 à 100 (50 : les fichiers tels quels).
+    pub sound_volume: u32,
     /// Bandeau en jeu au début et à la fin d'un enregistrement.
     pub overlay: bool,
     pub encoder: String,
@@ -72,6 +74,7 @@ impl Default for Config {
             .to_vec(),
             autostart: true,
             sounds: true,
+            sound_volume: 50,
             overlay: true,
             encoder: "av1_nvenc".into(),
             ffmpeg: "ffmpeg".into(),
@@ -138,6 +141,7 @@ impl Config {
         }
         self.fps = self.fps.clamp(15, 240);
         self.quality = self.quality.clamp(10, 51);
+        self.sound_volume = self.sound_volume.min(100);
         self.max_storage_gb = self.max_storage_gb.max(1.0);
         self.session_max_days = self.session_max_days.min(3650);
         self.clip_max_days = self.clip_max_days.min(3650);

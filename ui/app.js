@@ -1419,7 +1419,14 @@ function fillForm(c) {
     else el.value = Array.isArray(v) ? v.join('\n') : v ?? '';
   }
   setQual(c.quality);
+  showVol();
 }
+
+const showVol = () => {
+  const v = F.elements.soundVolume;
+  v.disabled = !F.elements.sounds.checked;
+  v.nextElementSibling.value = `${v.value} %`;
+};
 
 function readForm() {
   const c = { ...S.cfg };
@@ -1475,7 +1482,13 @@ async function saveCfg() {
 }
 F.addEventListener('submit', e => e.preventDefault());
 $('#update').addEventListener('click', () => call('update'));
-F.addEventListener('change', e => { showClipMode(); if (!e.target.classList.contains('hk')) saveCfg(); });
+F.elements.soundVolume.addEventListener('input', showVol);
+F.addEventListener('change', async e => {
+  showClipMode();
+  if (e.target.classList.contains('hk')) return;
+  await saveCfg();
+  if (e.target.name === 'soundVolume') call('test_sound');
+});
 
 // Hotkey capture: focus the field, press a combo.
 for (const inp of F.querySelectorAll('.hk')) {

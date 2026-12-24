@@ -178,7 +178,7 @@ fn start_failed(app: &AppHandle, cfg: &Config, mon: windows::Win32::Foundation::
         crate::overlay::show(app, mon, "end", "Pas d'enregistrement", why);
     }
     if cfg.sounds {
-        win::play(win::Sound::Error);
+        win::play(win::Sound::Error, cfg.sound_volume);
     }
 }
 
@@ -308,7 +308,7 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
                     *guard = Some(rec);
                     drop(guard);
                     if cfg.sounds {
-                        win::play(win::Sound::Start);
+                        win::play(win::Sound::Start, cfg.sound_volume);
                     }
                     let _ = app.emit("status", sh.status());
                     let _ = app.emit("media-changed", ());
@@ -335,7 +335,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     let mut guard = sh.rec.lock().unwrap();
     let Some(rec) = guard.as_mut() else {
         if cfg.sounds {
-            win::play(win::Sound::Error);
+            win::play(win::Sound::Error, cfg.sound_volume);
         }
         return;
     };
@@ -343,7 +343,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     let startstop = cfg.clip_mode == "startstop";
     if id == win::HOTKEY_CLIP_END && (!startstop || rec.open_clip.is_none()) {
         if cfg.sounds {
-            win::play(win::Sound::Error);
+            win::play(win::Sound::Error, cfg.sound_volume);
         }
         return;
     }
@@ -387,7 +387,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
         std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended, mon));
     }
     if cfg.sounds {
-        win::play(win::Sound::Mark);
+        win::play(win::Sound::Mark, cfg.sound_volume);
     }
 }
 
@@ -444,12 +444,14 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
             drop(guard);
         }
     }
-    if sh.cfg().sounds {
-        win::play(match (&res, stopping) {
+    let cfg = sh.cfg();
+    if cfg.sounds {
+        let sound = match (&res, stopping) {
             (Err(_), _) => win::Sound::Error,
             (Ok(_), true) => win::Sound::Stop,
             (Ok(_), false) => win::Sound::Start,
-        });
+        };
+        win::play(sound, cfg.sound_volume);
     }
     let st = sh.status();
     let _ = app.emit("status", st.clone());
@@ -500,7 +502,7 @@ pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> 
     *guard = Some(rec);
     drop(guard);
     if cfg.sounds {
-        win::play(win::Sound::Start);
+        win::play(win::Sound::Start, cfg.sound_volume);
     }
     let st = sh.status();
     let _ = app.emit("status", st.clone());

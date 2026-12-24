@@ -318,6 +318,12 @@ fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
     Ok(cfg)
 }
 
+/// Fait entendre le volume réglé.
+#[tauri::command]
+fn test_sound(sh: Sh) {
+    win::play(win::Sound::Mark, sh.cfg().sound_volume);
+}
+
 /// Raccourcis que Windows a refusés, pour les signaler dans les Réglages.
 #[tauri::command]
 fn taken_keys(sh: Sh) -> Vec<String> {
@@ -503,7 +509,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, taken_keys, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, taken_keys, test_sound, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();
