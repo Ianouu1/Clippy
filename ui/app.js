@@ -1477,6 +1477,11 @@ for (const inp of F.querySelectorAll('.hk')) {
 }
 
 /* ---------- init ---------- */
+// Clic à côté d'une fenêtre de dialogue : la ferme, comme Échap (le fond compte comme la fenêtre elle-même, d'où le test de position).
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => {
+  const r = d.getBoundingClientRect();
+  if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+});
 for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => show(b.dataset.view));
 const showSec = id => {
   for (const f of F.querySelectorAll('fieldset')) f.hidden = f.id !== id;

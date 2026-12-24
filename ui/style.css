@@ -51,6 +51,9 @@ input[type=range], input[type=checkbox], input[type=radio] { accent-color: var(-
 /* Barre du haut */
 .rail { display: flex; flex-direction: column; gap: 6px; padding: 16px 10px; border-right: 1px solid var(--line); min-width: 0; }
 .logo { display: block; width: 40px; height: 40px; margin: 0 auto 12px; }
+/* Même dessin que icons/app-rec.svg : rouge, point plein. */
+.rail:has(.rec.on) .logo path { stroke: var(--rec); }
+.rail:has(.rec.on) .logo circle { r: 9px; fill: var(--rec); stroke: none; }
 .nav { display: grid; justify-items: center; gap: 7px; padding: 13px 4px; border: 0; border-radius: 5px; background: none; color: var(--muted); font-weight: 600; cursor: pointer; }
 .nav i { font-size: 23px; }
 .nav:hover { color: var(--text); }
