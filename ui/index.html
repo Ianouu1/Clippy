@@ -8,34 +8,30 @@
 <script src="app.js" defer></script>
 </head>
 <body>
-<header class="bar">
-  <button class="btn flat icon" id="toggle" title="Afficher ou masquer le volet (Ctrl+B)"><i>&#xE700;</i></button>
+<nav class="rail">
   <b class="logo">Clippy</b>
-  <nav>
-    <button class="nav" data-view="sessions">Sessions</button>
-    <button class="nav on" data-view="clips">Clips</button>
-    <button class="nav" data-view="settings">Réglages</button>
-  </nav>
+  <button class="nav" data-view="sessions"><i>&#xE81C;</i>Sessions</button>
+  <button class="nav on" data-view="clips"><i>&#xE8B2;</i>Clips</button>
+  <button class="nav" data-view="settings"><i>&#xE713;</i>Réglages</button>
   <span class="grow"></span>
   <div class="rec" id="rec">
-    <span class="dot"></span><span id="rec-game">En veille</span><span class="mono" id="rec-time"></span><span id="hint" hidden></span>
+    <span class="rec-st"><span class="dot"></span><span id="rec-game">Attend un jeu</span></span><span class="mono" id="rec-time"></span><span id="hint" hidden></span>
     <button class="btn" id="rec-btn">Enregistrer</button>
     <button class="btn" id="rec-stop" hidden>Arrêter</button>
-    <button class="btn icon" id="src-btn" title="Enregistrer un écran ou une fenêtre au choix" aria-label="Choisir quoi enregistrer"><i>&#xE70D;</i></button>
+    <button class="btn flat" id="src-btn" title="Enregistrer un écran ou une fenêtre au choix">Choisir…</button>
   </div>
-</header>
-
-<div class="wrap">
-  <aside class="pane" id="pane"></aside>
+</nav>
 
   <main>
     <section id="list" class="view">
-      <div class="ttl"><h1 id="list-title">Clips</h1><span class="m" id="list-info"></span></div>
       <div class="tools">
-        <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher un nom, un jeu…" spellcheck="false"></label>
-        <span class="chips" id="chips"><button class="chip" data-fav="">Tous</button><button class="chip" data-fav="1">★ Favoris</button></span>
-        <span class="grow"></span>
+        <span class="filtres" id="games"></span>
+        <span class="tools-r">
+        <span class="disk" id="disk"></span>
+        <button class="btn flat" id="to-trash">Supprimés récemment</button>
         <button class="btn" id="sel-mode" title="Ctrl+clic, Maj+clic">Sélectionner</button>
+        <label class="search"><i>&#xE721;</i><input id="q" type="search" placeholder="Rechercher" spellcheck="false"></label>
+        </span>
       </div>
       <div class="selbar" id="selbar" hidden>
         <b id="sel-n"></b>
@@ -48,7 +44,7 @@
     </section>
 
     <section id="trash" class="view" hidden>
-      <div class="ttl"><h1>Supprimés récemment</h1><span class="m" id="trash-info"></span><span class="grow"></span><button class="btn danger" id="trash-empty">Tout supprimer</button></div>
+      <div class="ttl"><button class="btn flat icon" id="trash-back" title="Retour" aria-label="Retour"><i>&#xE72B;</i></button><h1>Supprimés récemment</h1><span class="m" id="trash-info"></span><span class="grow"></span><button class="btn danger" id="trash-empty">Tout supprimer</button></div>
       <div class="grid" id="trash-grid"></div>
     </section>
 
@@ -65,7 +61,6 @@
         <button class="btn flat icon" id="help" title="Raccourcis (H)">?</button>
       </div>
       <div class="player">
-        <div class="pcol">
           <div class="stage" id="stage">
             <video id="video" preload="metadata"></video>
             <div class="hud" id="hud">
@@ -86,32 +81,48 @@
               <div class="crop" id="crop"><span data-c="nw"></span><span data-c="ne"></span><span data-c="sw"></span><span data-c="se"></span></div>
             </div>
           </div>
+          <aside class="side">
+            <div class="side-in">
+              <input id="clip-name" placeholder="Nom du clip" aria-label="Nom du clip" spellcheck="false">
+              <div class="ed-fmts" id="modes">
+                <label class="ed-fmt" title="Instantané, coupe à l'image clé près"><input type="radio" name="mode" value="copy"><b>Original</b><span class="sz" data-k="copy"></span></label>
+                <label class="ed-fmt" title="H.264, plus lourd que l'original"><input type="radio" name="mode" value="h264" checked><b>MP4</b><span class="sz">lisible partout</span></label>
+                <label class="ed-fmt" title="AV1, même qualité que l'enregistrement"><input type="radio" name="mode" value="av1"><b>Léger</b><span class="sz" data-k="av1"></span></label>
+                <label class="ed-fmt" title="15 images par seconde, copié dans le presse-papiers"><input type="radio" name="mode" value="gif"><b>GIF</b><span class="sz">sans son</span></label>
+              </div>
+              <label class="ed-kv" id="crop-row"><span>Cadre <span class="mono" id="crop-info"></span></span>
+                <select id="ratios"><option value="">Aucun</option><option value="0">Libre</option><option value="1.7778">16:9</option><option value="0.5625">9:16</option><option value="1">1:1</option><option value="0.8">4:5</option></select>
+              </label>
+              <div class="ed-kv"><span>Segments</span><button class="btn" id="seg-add" title="Ajouter la sélection (Entrée)">Ajouter</button></div>
+              <div class="rows" id="seg-list"></div>
+              <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
+            </div>
+            <button class="btn primary ed-go" id="export">Créer le clip</button>
+            <button class="btn flat ed-go" id="trim" title="Remplace ce clip par la sélection ; l'original va dans Supprimés récemment" hidden>Découper ce clip sur place</button>
+          </aside>
+          <div class="pbas">
           <div class="ed-cut">
+            <button class="btn icon" id="cut-play" title="Lecture (Espace)" aria-label="Lecture"><i>&#xE768;</i></button>
             <label class="ed-tc"><span class="m">Début</span><input id="in-t" spellcheck="false" title="m:ss.d, Entrée pour valider"><button class="ed-tc-b" id="set-in" title="Début ici (I)">I</button></label>
             <label class="ed-tc"><span class="m">Fin</span><input id="out-t" spellcheck="false" title="m:ss.d, Entrée pour valider"><button class="ed-tc-b" id="set-out" title="Fin ici (O)">O</button></label>
             <span class="mono" id="sel-t"></span>
             <button class="btn flat" id="loop-sel" title="Rejouer la sélection en boucle (R)">↻ Revoir</button>
             <span class="grow"></span>
+            <button class="btn flat icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
+            <button class="btn flat" id="tl-split" title="Une ligne par source audio" hidden></button>
+            <span class="mknav"><button class="btn flat icon" id="mk-prev" title="Repère précédent (P)">◀</button><span id="mk-n"></span><button class="btn flat icon" id="mk-next" title="Repère suivant (N)">▶</button></span>
             <button class="btn" id="mk-add" title="Poser un repère ici (M)">+ Repère</button>
             <button class="btn icon" id="snap" title="Capture PNG sans perte, dans le dossier Captures (S)"><i>&#xE722;</i></button>
             <button class="btn icon" id="sel-reset" title="Réinitialiser : toute la vidéo, sans segments" hidden><i>&#xE7A7;</i></button>
           </div>
           <div class="tlrow" id="tlrow">
-            <div class="tlside">
-              <div class="mknav">
-                <button class="btn icon" id="mk-prev" title="Repère précédent (P)">◀</button>
-                <span id="mk-n"></span>
-                <button class="btn icon" id="mk-next" title="Repère suivant (N)">▶</button>
-                <button class="btn icon" id="tl-fit" title="Tout voir (Ctrl+0)" hidden><i>&#xE9A6;</i></button>
-              </div>
-              <button class="btn flat" id="tl-split" title="Une ligne par source audio" hidden></button>
-              <div class="heads" id="tracks" hidden></div>
-            </div>
+            <div class="heads" id="tracks" hidden></div>
             <div class="tl-scroll" id="tl-scroll">
               <div class="tl" id="tl">
                 <canvas class="tl-film" id="tl-film"></canvas>
                 <canvas class="tl-wave" id="tl-wave"></canvas>
                 <canvas class="tl-lanes" id="tl-lanes"></canvas>
+                <div class="tl-dim" id="tl-dim"></div>
                 <div id="tl-segs"></div>
                 <div class="tl-range" id="tl-range"></div>
                 <div id="tl-marks"></div>
@@ -124,36 +135,12 @@
           <div class="tl-hov mono" id="tl-hov" hidden></div>
           <div class="rows mklist" id="mk-list"></div>
         </div>
-        <aside class="side">
-          <h4>Nom</h4>
-          <input id="clip-name" placeholder="Nom du clip" spellcheck="false">
-          <h4>Format</h4>
-          <div class="ed-fmts" id="modes">
-            <label class="ed-fmt"><input type="radio" name="mode" value="copy"><b>Qualité d'origine</b><span class="sz" data-k="copy"></span><small>Instantané, sans perte · coupe à l'image clé près</small></label>
-            <label class="ed-fmt"><input type="radio" name="mode" value="h264" checked><b>Compatible</b><span class="sz"></span><small>MP4 lisible partout · plus lourd que l'original</small></label>
-            <label class="ed-fmt"><input type="radio" name="mode" value="av1"><b>Léger</b><span class="sz" data-k="av1"></span><small>AV1, même qualité que l'enregistrement</small></label>
-            <label class="ed-fmt"><input type="radio" name="mode" value="gif"><b>GIF</b><span class="sz"></span><small>Sans son, 15 images/s, copié</small></label>
-          </div>
-          <div class="ed-opts">
-            <div class="ed-opt" id="crop-row"><span>Cadre <span class="m mono" id="crop-info"></span></span>
-              <div class="seg" id="ratios">
-                <button data-r="" class="on">Aucun</button><button data-r="0">Libre</button><button data-r="1.7778">16:9</button><button data-r="0.5625">9:16</button><button data-r="1">1:1</button><button data-r="0.8">4:5</button>
-              </div>
-            </div>
-            <div class="ed-opt"><span class="ed-kv"><span>Segments</span><button class="ed-link" id="seg-add" title="Entrée">+ ajouter la sélection</button></span>
-              <div class="rows" id="seg-list"></div>
-              <label class="chk" id="merge-row" hidden><input type="checkbox" id="merge"> Fusionner en un clip</label>
-            </div>
-          </div>
-          <button class="btn primary ed-go" id="export">Créer le clip</button>
-          <button class="btn flat ed-go" id="trim" title="Remplace ce clip par la sélection ; l'original va dans Supprimés récemment" hidden>Découper ce clip sur place</button>
-        </aside>
       </div>
     </section>
 
 
     <section id="settings" class="view" hidden>
-      <div class="ttl"><h1>Réglages</h1></div>
+      <div class="filtres secs" id="secs"></div>
       <form id="cfg" class="cfg" autocomplete="off">
         <fieldset id="s-rec"><legend>Enregistrement</legend>
           <label class="r"><span>Images par seconde</span><select name="fps"><option>30</option><option>60</option><option>120</option><option>144</option></select></label>
@@ -195,7 +182,6 @@
       </form>
     </section>
   </main>
-</div>
 
 <dialog id="modal">
   <form method="dialog">
@@ -223,7 +209,6 @@
       <dt>Ctrl+Z / Ctrl+Y</dt><dd>Annuler / refaire</dd>
       <dt>Molette</dt><dd>Zoom sur la frise (Ctrl+0 : tout voir)</dd>
       <dt>Maj+molette</dt><dd>Défiler dans la frise</dd>
-      <dt>Ctrl+B</dt><dd>Afficher / masquer le volet</dd>
     </dl>
     <div class="row-end"><button class="btn">Fermer</button></div>
   </form>

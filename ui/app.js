@@ -104,30 +104,36 @@ function show(view) {
   if (S.view === 'editor' && view !== 'editor') closeEditor();
   S.view = view;
   const isList = view === 'clips' || view === 'sessions';
-  if (isList && S.list !== view) clearSel();
+  if (isList && S.list !== view) { clearSel(); S.game = null; }
   if (isList) S.list = view;
   $('#list').hidden = !isList;
   $('#editor').hidden = view !== 'editor';
   $('#settings').hidden = view !== 'settings';
   $('#trash').hidden = view !== 'trash';
   if (view === 'trash') renderTrash();
-  const navOn = view === 'editor' ? S.list : view === 'trash' ? 'clips' : view;
+  const navOn = view === 'editor' || view === 'trash' ? S.list : view;
   for (const b of document.querySelectorAll('.nav')) b.classList.toggle('on', b.dataset.view === navOn);
   if (isList) renderList();
   if (view === 'settings') openSettings();
-  renderSide();
+  renderTools();
 }
 
 /* ---------- lists ---------- */
 const grid = $('#grid');
 
-const card = (m, i, hero) => `<article class="card${hero ? ' hero' : ''}${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
+// Sous un clip : sa place dans la partie, un clic l'y ouvre.
+const place = m => {
+  const s = S.list === 'clips' && partOf(m);
+  if (!s || s.recording || !s.duration) return S.list === 'clips' ? '<div class="pos0"></div>' : '';
+  return `<button class="pos" data-act="place" title="Voir ce moment dans la session" style="--l:${clamp(spanIn(m, s)[0] / s.duration, 0, 1) * 100}%"></button>`;
+};
+const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur">${m.recording ? '● REC' : m.duration ? fmtDur(m.duration) : ''}</span>
 ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
-${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
+${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>${place(m)}
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
-<div class="sub">${S.list === 'clips' ? '' : `<b>${esc(m.game || '—')}</b>`}${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
+<div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
 <div class="acts">${S.list === 'clips' ? '<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button>' : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
 </article>`;
@@ -148,32 +154,17 @@ function partOf(c) {
 }
 // Passage du clip dans sa partie, en secondes depuis le début de la session.
 const spanIn = (c, s) => c.from ? [c.from[1], c.from[2]] : (e => [e - c.duration, e])(c.modified - (s.modified - (s.duration || 0)));
-const lc = t => t.charAt(0).toLowerCase() + t.slice(1);
-function groupHead(key, s, game, day, list) {
-  const n = plural(list.length, 'clip');
-  if (!s) return `<div class="part"><h4 class="day" data-g="${esc(key)}" title="Sélectionner ce groupe"><b>${esc(game)}</b> <span>${esc(lc(day))} · ${n}</span></h4></div>`;
-  const d = s.duration || 0, start = s.modified - d;
-  const marks = list.map(c => { const [a, b] = spanIn(c, s); return `<button class="pm" data-clip="${esc(c.path)}" title="${esc(c.name)}" style="--l:${clamp(a / (d || 1), 0, 1) * 100}%;--w:${clamp((b - a) / (d || 1), 0, 1) * 100}%"></button>`; }).join('');
-  return `<div class="part"><h4 class="day" data-g="${esc(key)}" title="Sélectionner les clips de cette partie"><b>${esc(game)}</b> <span>${esc(lc(dayLabel(start)))} · ${hm(start)} – ${s.recording ? 'en cours' : hm(s.modified)} · ${n}</span></h4>
-<span class="grow"></span>${s.recording ? '' : `<button class="btn flat" data-ses="${esc(s.path)}">Ouvrir la session</button>`}
-<div class="strip">${marks}<small>${hm(start)}</small><small>${s.recording ? 'maintenant' : hm(s.modified)}</small></div></div>`;
-}
 function renderList() {
   stopPreview();
   const kind = S.list, items = S[kind], q = S.q.toLowerCase();
-  const n = items.length, total = items.reduce((a, m) => a + m.size, 0);
-  $('#list-title').textContent = kind === 'clips' ? 'Clips' : 'Sessions';
-  $('#list-info').textContent = `${n} · ${fmtSize(total)}`;
-  for (const c of $('#chips').children) c.classList.toggle('on', !!c.dataset.fav === S.favOnly);
-  // Groupes dans l'ordre du plus récent : une partie (clips) ou un jour (sessions).
+  // Sessions rangées par jour ; les clips forment un seul mur, du plus récent au plus ancien.
   const groups = new Map();
   items.forEach((m, i) => {
     if (q && !m.name.toLowerCase().includes(q) && !(m.game || '').toLowerCase().includes(q)) return;
     if (S.favOnly && !m.favorite) return;
     if (S.game && (m.game || '—') !== S.game) return;
-    const s = kind === 'clips' ? partOf(m) : null, day = dayLabel(m.modified);
-    const key = s ? 's:' + s.path : kind === 'clips' ? `d:${m.game || '—'}|${day}` : 'd:' + day;
-    if (!groups.has(key)) groups.set(key, { s, game: m.game || '—', day, list: [] });
+    const key = kind === 'clips' ? '' : dayLabel(m.modified);
+    if (!groups.has(key)) groups.set(key, { list: [] });
     groups.get(key).list.push(i);
   });
   let html = '';
@@ -181,9 +172,8 @@ function renderList() {
   S.groups = new Map();
   for (const [key, g] of groups) {
     S.groups.set(key, g.list.map(i => items[i].path));
-    html += kind === 'clips' ? groupHead(key, g.s, g.game, g.day, g.list.map(i => items[i]))
-      : `<h4 class="day" data-g="${esc(key)}" title="Sélectionner la journée">${esc(g.day)}</h4>`;
-    for (const i of g.list) { S.vis.push(i); html += card(items[i], i, false); }
+    if (key) html += `<h4 class="day" data-g="${esc(key)}" title="Sélectionner la journée">${esc(key)}</h4>`;
+    for (const i of g.list) { S.vis.push(i); html += card(items[i], i); }
   }
   // Drop selected items that vanished (deleted elsewhere, renamed).
   const paths = new Set(items.map(m => m.path));
@@ -287,95 +277,35 @@ async function loadMedia() {
   S.trash = r.trash || [];
   if (S.view === 'clips' || S.view === 'sessions') renderList();
   if (S.view === 'trash') renderTrash();
-  renderSide();
+  renderTools();
 }
 
-/* ---------- volet gauche : son contenu dépend de la page ---------- */
-const pane = $('#pane');
+/* ---------- barre d'outils des listes : jeux, favoris, disque ---------- */
 const hm = t => { const x = new Date(t * 1000); return `${p2(x.getHours())}:${p2(x.getMinutes())}`; };
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-function paneRow(m, i) {
-  const ses = S.list === 'sessions', mk = m.markers?.length || 0, d = m.duration || 0;
-  const l2 = ses ? (m.recording ? `<span class="live-t">En cours</span> · depuis ${hm(m.modified - d)}` : `${hm(m.modified - d)} – ${hm(m.modified)} · ${fmtDur(d)}`)
-    : `${fmtDur(d)} · ${hm(m.modified)}`;
-  const l3 = mk ? plural(mk, 'repère') : ses ? 'aucun repère' : esc(m.game || '');
-  return `<div class="s${E.m?.path === m.path ? ' on' : ''}${m.recording ? ' live' : ''}" data-open="${i}">
-<div class="im">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : ''}</div>
-<div><div class="t"><span>${esc(ses && m.game && m.name.startsWith(m.game) ? m.game : m.name)}</span>${m.favorite ? '<span class="star">&#xE735;</span>' : ''}<span class="sz">${fmtSize(m.size)}</span></div>
-<div class="d">${l2}</div><div class="d">${l3}</div></div></div>`;
+function renderTools() {
+  const games = new Map();
+  for (const m of S[S.list]) games.set(m.game || '—', (games.get(m.game || '—') || 0) + 1);
+  const f = (attr, label, on) => `<button class="filtre${on ? ' on' : ''}" ${attr} aria-pressed="${!!on}">${label}</button>`;
+  $('#games').innerHTML = f('data-g=""', 'Tous les jeux', !S.game)
+    + [...games].sort((a, b) => b[1] - a[1]).map(([g, n]) => f(`data-g="${esc(g)}" title="${n}"`, esc(g), S.game === g)).join('')
+    + f('data-fav="1"', '<i class="star">&#xE735;</i> Favoris', S.favOnly);
+  // Jauge : sessions, clips et supprimés sur la limite des sessions (ou le total s'il la dépasse).
+  const size = l => l.reduce((a, m) => a + m.size, 0), [ss, cs, ts] = [size(S.sessions), size(S.clips), size(S.trash)];
+  const lim = (S.cfg?.maxStorageGb || 0) * 2 ** 30, tot = Math.max(lim, ss + cs + ts, 1), w = b => `style="width:${b / tot * 100}%"`;
+  $('#disk').innerHTML = `<span class="gauge"><i class="g-s" ${w(ss)}></i><i class="g-c" ${w(cs)}></i><i class="g-t" ${w(ts)}></i></span>${fmtSize(ss)}${lim ? ` sur ${S.cfg.maxStorageGb} Go` : ''}`;
+  $('#disk').hidden = S.list === 'clips';
+  $('#disk').title = `Sessions ${fmtSize(ss)} · Clips ${fmtSize(cs)} · Supprimés ${fmtSize(ts)}\nAu-delà de la limite, les sessions les plus anciennes sont supprimées (sauf les favoris)`;
 }
-function renderSide() {
-  const v = S.view;
-  const f = (attr, label, n, on) => `<div class="f${on ? ' on' : ''}${attr ? '' : ' static'}" ${attr}><span>${esc(label)}</span><span>${n ?? ''}</span></div>`;
-  let h = '';
-  if (v === 'settings') {
-    h = '<h3>Réglages</h3>' + [...F.querySelectorAll('fieldset')].map(x => f(`data-sec="${x.id}"`, x.querySelector('legend').textContent)).join('');
-  } else if (v === 'clips' || v === 'trash') {
-    const games = new Map();
-    for (const m of S.clips) games.set(m.game || '—', (games.get(m.game || '—') || 0) + 1);
-    const size = l => l.reduce((a, m) => a + m.size, 0);
-    // Jauge : sessions, clips et supprimés sur la limite des sessions (ou le total s'il la dépasse).
-    const [ss, cs, ts] = [size(S.sessions), size(S.clips), size(S.trash)], lim = (S.cfg?.maxStorageGb || 0) * 2 ** 30;
-    const tot = Math.max(lim, ss + cs + ts, 1), w = b => `style="width:${b / tot * 100}%"`;
-    h = '<h3>Jeux</h3>' + f('data-filter=""', 'Tous', S.clips.length, v === 'clips' && !S.game)
-      + [...games].sort((a, b) => b[1] - a[1]).map(([g, n]) => f(`data-filter="g:${esc(g)}"`, g, n, S.game === g)).join('')
-      + `<h3>Disque</h3><div class="store" title="Au-delà de la limite, les sessions les plus anciennes sont supprimées (sauf les favoris)">
-<div class="gauge"><i class="g-s" ${w(ss)}></i><i class="g-c" ${w(cs)}></i><i class="g-t" ${w(ts)}></i></div>
-<div class="legend"><span><i class="g-s"></i>Sessions ${fmtSize(ss)}</span><span><i class="g-c"></i>Clips ${fmtSize(cs)}</span></div>
-<div class="legend m">${lim ? `<span>Limite des sessions ${S.cfg.maxStorageGb} Go</span>` : ''}</div></div>`
-      + f('data-trash="1"', 'Supprimés récemment', S.trash.length ? fmtSize(ts) : '', v === 'trash');
-  } else {
-    const items = S[S.list];
-    h = f('data-all="1"', S.list === 'sessions' ? 'Toutes les sessions' : 'Tous les clips', items.length, v === S.list);
-    let day = '';
-    items.forEach((m, i) => {
-      const d = dayLabel(m.modified);
-      if (d !== day) { day = d; h += `<h3>${esc(d)}</h3>`; }
-      h += paneRow(m, i);
-    });
-  }
-  pane.innerHTML = h;
-}
-pane.addEventListener('contextmenu', e => {
-  const t = e.target.closest('[data-open]'), m = t && S[S.list][t.dataset.open];
-  if (!m || m.recording) return;
-  e.preventDefault();
-  const open = () => E.m?.path === m.path || openEditor(m);
-  menu({ x: e.clientX, y: e.clientY }, [
-    ['Renommer', () => { open(); renameOpen(); }],
-    ['Ouvrir le dossier', () => call('reveal', { path: m.path })],
-    ['Supprimer', async () => {
-      if (E.m?.path === m.path) return deleteOpen();
-      if (!await confirmDelete([m])) return;
-      if (await call('delete_media', { path: m.path }) !== undefined) { toast('Supprimé'); loadMedia(); }
-    }, 'danger'],
-  ]);
+$('#games').addEventListener('click', e => {
+  const b = e.target.closest('.filtre');
+  if (!b) return;
+  if (b.dataset.fav) S.favOnly = !S.favOnly; else S.game = b.dataset.g || null;
+  renderList();
+  renderTools();
 });
-pane.addEventListener('click', e => {
-  const t = e.target.closest('[data-open], [data-filter], [data-sec], [data-all], [data-trash]');
-  if (!t) return;
-  if (t.dataset.open != null) {
-    const m = S[S.list][t.dataset.open];
-    if (!m || m.recording) return;
-    openEditor(m);
-  } else if (t.dataset.all) show(S.list);
-  else if (t.dataset.trash) show('trash');
-  else if (t.dataset.sec) document.getElementById(t.dataset.sec).scrollIntoView({ block: 'start' });
-  else {
-    const k = t.dataset.filter;
-    S.game = k.startsWith('g:') ? k.slice(2) : null;
-    if (S.view !== 'clips') show('clips'); else { renderList(); renderSide(); }
-  }
-  if (innerWidth < 960) document.body.classList.remove('ouvert');
-});
-const togglePane = () => {
-  const k = innerWidth < 960 ? 'ouvert' : 'replie';
-  const on = document.body.classList.toggle(k);
-  if (k === 'replie') localStorage.setItem('replie', on ? '1' : '');
-};
-if (localStorage.getItem('replie')) document.body.classList.add('replie');
-$('#toggle').addEventListener('click', togglePane);
-document.addEventListener('keydown', e => { if (e.ctrlKey && e.key.toLowerCase() === 'b') { togglePane(); e.preventDefault(); } });
+$('#to-trash').addEventListener('click', () => show('trash'));
+$('#trash-back').addEventListener('click', () => show(S.list));
 const loadMediaSoon = () => { clearTimeout(mediaTimer); mediaTimer = setTimeout(loadMedia, 250); };
 
 grid.addEventListener('click', async e => {
@@ -387,15 +317,21 @@ grid.addEventListener('click', async e => {
     for (const p of ps) all ? S.sel.delete(p) : S.sel.add(p);
     return drawSelBar();
   }
-  const ses = e.target.closest('[data-ses]'), pm = e.target.closest('[data-clip]');
-  if (ses) { const s = S.sessions.find(x => x.path === ses.dataset.ses); if (s) openSession(s); return; }
-  if (pm) { const c = S.clips.find(x => x.path === pm.dataset.clip); if (c) openEditor(c); return; }
   const el = e.target.closest('.card');
   if (!el || el.classList.contains('live') || e.target.tagName === 'INPUT') return;
   const m = S[S.list][el.dataset.i];
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'pick' || e.ctrlKey || e.shiftKey || ((S.selMode || S.sel.size) && !act)) pick(+el.dataset.i, e.shiftKey);
-  else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
+  else if (act === 'place') {
+    const s = partOf(m);
+    if (!s) return;
+    const [a, b] = spanIn(m, s);
+    openSession(s);
+    E.first = null; // pas le premier repère : le passage du clip
+    [E.inT, E.outT] = [Math.max(0, a), Math.min(E.dur, b)];
+    seek(E.inT);
+    drawRange();
+  } else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'discord') shareCard(el, m);
   else if (act === 'more') cardMenu(e.target.closest('button'), el, m);
@@ -488,7 +424,6 @@ function rename(el, m) {
 }
 
 $('#q').addEventListener('input', e => { S.q = e.target.value; renderList(); });
-$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; S.favOnly = !!c.dataset.fav; renderList(); });
 
 /* ---------- recording status ---------- */
 let clock = 0;
@@ -497,7 +432,7 @@ function applyStatus(st) {
   $('#rec').classList.toggle('on', on);
   const paused = !on && st?.paused;
   $('#rec').classList.toggle('paused', !!paused);
-  $('#rec-game').textContent = on ? (st.game || 'Enregistrement') + (st.manual ? ' (manuel)' : '') : paused ? `${st.paused} en pause` : 'En veille · attend un jeu';
+  $('#rec-game').textContent = on ? (st.game || 'Enregistrement') + (st.manual ? ' (manuel)' : '') : paused ? `${st.paused} en pause` : 'Attend un jeu';
   $('#rec-btn').textContent = on ? 'Arrêter' : paused ? 'Reprendre' : 'Enregistrer';
   $('#rec-stop').hidden = !paused;
   clearInterval(clock);
@@ -572,14 +507,14 @@ const E = {
 const pct = t => (E.dur ? clamp(t / E.dur, 0, 1) * 100 : 0) + '%';
 const markers = () => E.m?.markers || [];
 
-// Depuis une autre page : le volet passe sur les sessions.
+// Depuis une autre page : le retour montre les sessions.
 function openSession(m) {
-  if (S.list !== 'sessions') clearSel();
+  if (S.list !== 'sessions') { clearSel(); S.game = null; }
   S.list = 'sessions';
   openEditor(m);
 }
 function openEditor(m) {
-  if (S.view === 'editor') closeEditor(); // passage direct d'une vidéo à l'autre depuis le volet
+  if (S.view === 'editor') closeEditor(); // passage direct d'une vidéo à l'autre
   E.m = m;
   E.dur = m.duration || 0;
   E.inT = 0;
@@ -796,7 +731,7 @@ $('#ed-fav').addEventListener('click', async () => {
   if (!m || await call('set_favorite', { path: m.path, on: !m.favorite }) === undefined) return;
   m.favorite = !m.favorite;
   drawFav();
-  renderSide();
+  renderTools();
 });
 async function deleteOpen() {
   const m = E.m;
@@ -925,7 +860,7 @@ const loop = () => {
   eachA(a => { if (a.readyState > 1 && !a.seeking && Math.abs(a.currentTime - V.currentTime) > 0.12) a.currentTime = V.currentTime; });
   E.raf = requestAnimationFrame(loop);
 };
-const playIcons = () => document.querySelectorAll('#hud-play i');
+const playIcons = () => document.querySelectorAll('#hud-play i, #cut-play i');
 const togglePlay = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
 /* Un seul saut vidéo à la fois : pendant un glissé, seul le dernier temps demandé compte. Un saut par mouvement de souris
    annulait le précédent, et aucune image n'arrivait avant le lâcher. pos() = là où on va, sinon là où on est. */
@@ -956,7 +891,7 @@ V.addEventListener('play', () => { playIcons().forEach(i => { i.textContent = '�
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); drawHead(); });
 V.addEventListener('seeked', () => { if (V.paused) drawHead(); });
 V.addEventListener('click', () => { if (!E.cropOn) togglePlay(); });
-$('#hud-play').addEventListener('click', togglePlay);
+for (const b of ['#hud-play', '#cut-play']) $(b).addEventListener('click', togglePlay);
 for (const b of document.querySelectorAll('[data-skip]')) b.addEventListener('click', () => seek(pos() + +b.dataset.skip));
 $('#vol').addEventListener('input', e => { V.volume = +e.target.value; });
 $('#speed').addEventListener('change', e => { V.defaultPlaybackRate = V.playbackRate = +e.target.value; });
@@ -1022,6 +957,9 @@ function drawRange() {
     $(id).style.width = fmtT(E.dur).length + 0.5 + 'ch'; // h:mm:ss.d tient sur une session longue
     if (document.activeElement !== $(id)) $(id).value = fmtT(t);
   }
+  // Tout ce qui sera laissé de côté est assombri sur la bande d'images.
+  $('#tl-dim').style.setProperty('--a', pct(E.inT));
+  $('#tl-dim').style.setProperty('--b', pct(E.outT));
   $('#sel-t').textContent = '= ' + fmtT(E.outT - E.inT);
   r.dataset.d = fmtDur(E.outT - E.inT);
   const hs = $('#hud-sel');
@@ -1043,7 +981,8 @@ function drawMarks() {
   const box = $('#tl-marks'), hb = $('#hud-marks'), ms = markers();
   box.replaceChildren();
   hb.replaceChildren();
-  $('#mk-n').textContent = ms.length ? plural(ms.length, 'repère') : 'aucun repère';
+  $('.mknav').hidden = !ms.length;
+  $('#mk-n').textContent = plural(ms.length, 'repère');
   $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span><b>${i + 1}</b> ${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
   E.cur = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
@@ -1349,7 +1288,7 @@ function fitRatio() {
 function setCrop(on) {
   E.cropOn = on && !!V.videoWidth && mode() !== 'copy';
   // Cadre en un seul sélecteur : « Aucun » (data-r vide) ou le format du recadrage.
-  for (const x of $('#ratios').children) x.classList.toggle('on', x.dataset.r === (E.cropOn ? String(E.ratio) : ''));
+  $('#ratios').value = E.cropOn ? String(E.ratio) : '';
   ov.hidden = !E.cropOn;
   if (!E.cropOn) { $('#crop-info').textContent = ''; return; }
   fitRatio();
@@ -1357,11 +1296,10 @@ function setCrop(on) {
   drawCrop();
 }
 
-$('#ratios').addEventListener('click', e => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.r === '') return setCrop(false);
-  E.ratio = +b.dataset.r;
+$('#ratios').addEventListener('change', e => {
+  const r = e.target.value;
+  if (r === '') return setCrop(false);
+  E.ratio = +r;
   E.crop = null;
   setCrop(true);
 });
@@ -1560,12 +1498,9 @@ for (const inp of F.querySelectorAll('.hk')) {
 }
 
 /* ---------- init ---------- */
-// Sessions ouvre directement la dernière session terminée, comme un lecteur ; « Toutes les sessions » dans le volet montre la grille.
-for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => {
-  const m = b.dataset.view === 'sessions' && S.sessions.find(x => !x.recording);
-  if (!m) return show(b.dataset.view);
-  openSession(m);
-});
+for (const b of document.querySelectorAll('.nav')) b.addEventListener('click', () => show(b.dataset.view));
+$('#secs').innerHTML = [...F.querySelectorAll('fieldset')].map(x => `<button class="filtre" data-sec="${x.id}">${x.querySelector('legend').textContent}</button>`).join('');
+$('#secs').addEventListener('click', e => { const b = e.target.closest('[data-sec]'); if (b) document.getElementById(b.dataset.sec).scrollIntoView({ block: 'start' }); });
 
 (async () => {
   S.cfg = await call('get_config') || null;

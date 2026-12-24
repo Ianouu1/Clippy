@@ -49,7 +49,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 
 ## Interface
 
-- **Clips et Sessions** : favoris, renommage, sélection multiple (Ctrl/Maj+clic, Ctrl+A, clic sur une date =
+- **Navigation** : Sessions, Clips et Réglages dans une colonne à gauche, avec l'état de l'enregistrement en bas ; filtres par jeu et Favoris au-dessus des listes.
+- **Clips et Sessions** : le trait sous un clip montre sa place dans la partie, un clic ouvre la session à ce moment ; favoris, renommage, sélection multiple (Ctrl/Maj+clic, Ctrl+A, clic sur une date des sessions =
   toute la journée) et suppression groupée.
 - **Éditeur** (un clic sur un clip ou une session l'ouvre directement) : frise avec forme d'onde, **zoomable à la molette** (Maj+molette pour défiler, Ctrl+0 ou « Tout voir » pour revenir, la frise suit la lecture), temps affiché sous la souris, vidéo qui montre l'image de la coupe pendant qu'on tire une poignée, annuler / refaire (Ctrl+Z / Ctrl+Y), « Réinitialiser » la sélection, sélection qu'on déplace d'un bloc en la faisant glisser, repères posés (touche en jeu ou + Repère),
   barre de lecture au survol de la vidéo (repères cliquables dessus), « Garder les 15 s / 30 s / 1 min », sélection en boucle (R),
@@ -59,7 +60,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   copié dans le presse-papiers : Ctrl+V dans Discord, sans ajouter de clip à la liste ; aussi en un clic sur
   n'importe quel clip, qui est envoyé tel quel s'il passe déjà) et **GIF** (copié aussi). Sur un clip, « Découper »
   remplace le clip par la sélection (même nom, favori et repères gardés ; l'original va dans Supprimés récemment).
-- **Supprimés récemment** (volet des clips, sous Disque) : ce qu'on supprime dans Clippy y reste 30 jours
+- **Supprimés récemment** (en haut des listes) : ce qu'on supprime dans Clippy y reste 30 jours
   (dossier `Supprimés`, pas la corbeille Windows), avec Restaurer et Supprimer définitivement (confirmé).
 - **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (d'abord les sessions de Supprimés récemment,
   puis les plus vieilles) ; clips envoyés dans Supprimés récemment après N jours (désactivé par défaut).
