@@ -121,17 +121,11 @@ function show(view) {
 /* ---------- lists ---------- */
 const grid = $('#grid');
 
-// Sous un clip : sa place dans la partie, un clic l'y ouvre.
-const place = m => {
-  const s = S.list === 'clips' && partOf(m);
-  if (!s || s.recording || !s.duration) return S.list === 'clips' ? '<div class="pos0"></div>' : '';
-  return `<button class="pos" data-act="place" title="Voir ce moment dans la session" style="--l:${clamp(spanIn(m, s)[0] / s.duration, 0, 1) * 100}%"></button>`;
-};
 const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur">${m.recording ? '● REC' : m.duration ? fmtDur(m.duration) : ''}</span>
 ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
-${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>${place(m)}
+${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 <div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
 <div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
@@ -147,13 +141,6 @@ const dayLabel = t => {
   return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 
-/* La partie (session) d'où vient un clip : retenue à l'export (from), sinon par l'heure pour les clips instantanés. */
-function partOf(c) {
-  if (c.from) return S.sessions.find(s => Math.abs(s.modified - c.from[0]) < 3) || null;
-  return S.sessions.find(s => c.modified >= s.modified - (s.duration || 0) - 5 && (s.recording || c.modified <= s.modified + 180)) || null;
-}
-// Passage du clip dans sa partie, en secondes depuis le début de la session.
-const spanIn = (c, s) => c.from ? [c.from[1], c.from[2]] : (e => [e - c.duration, e])(c.modified - (s.modified - (s.duration || 0)));
 function renderList() {
   stopPreview();
   const kind = S.list, items = S[kind], q = S.q.toLowerCase();
@@ -322,16 +309,7 @@ grid.addEventListener('click', async e => {
   const m = S[S.list][el.dataset.i];
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'pick' || e.ctrlKey || e.shiftKey || ((S.selMode || S.sel.size) && !act)) pick(+el.dataset.i, e.shiftKey);
-  else if (act === 'place') {
-    const s = partOf(m);
-    if (!s) return;
-    const [a, b] = spanIn(m, s);
-    openSession(s);
-    E.first = null; // pas le premier repère : le passage du clip
-    [E.inT, E.outT] = [Math.max(0, a), Math.min(E.dur, b)];
-    seek(E.inT);
-    drawRange();
-  } else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
+  else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'discord') shareCard(el, m);
   else if (act === 'more') cardMenu(e.target.closest('button'), el, m);

@@ -11,9 +11,10 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   (jokers acceptés : `*GTAProcess.exe`).
 - **Ou au choix** : la flèche à côté d'« Enregistrer » liste les écrans et les fenêtres ouvertes (même réduites),
   avec un aperçu en direct de chacun.
-- **Capture** par `ffmpeg` : `ddagrab` pour un écran, `gfxcapture` pour une fenêtre sous Windows 11.
-  Sous Windows 10, une fenêtre est filmée en recadrant l'écran sur elle (pas de cadre jaune, mais ce qui passe
-  devant est filmé et un déplacement n'est pas suivi).
+- **Capture** par `ffmpeg` : `ddagrab` pour un écran, `gfxcapture` pour une fenêtre, suivie jusqu'au bout :
+  déplacée, cachée par une autre, sur un autre écran, redimensionnée (l'image garde sa taille de départ, avec des
+  bandes noires si la forme change) ou réduite (image figée). La fermer arrête l'enregistrement (sous Windows 10,
+  Clippy filme une copie hors de l'écran, sans cadre jaune).
 - **Tous les PC** : l'encodeur est choisi tout seul au lancement, du meilleur au plus lent :
   AV1 NVIDIA (RTX 40xx) ou AMD (RX 7000+), VP9 sur la puce Intel, H.264 matériel NVIDIA / AMD / Intel
   (GTX 10/16, RTX 20/30, RX 5000/6000…), copie entre deux cartes (portables), et en dernier recours le processeur
@@ -50,7 +51,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 ## Interface
 
 - **Navigation** : Sessions, Clips et Réglages dans une colonne à gauche, avec l'état de l'enregistrement en bas ; filtres par jeu et Favoris au-dessus des listes.
-- **Clips et Sessions** : le trait sous un clip montre sa place dans la partie, un clic ouvre la session à ce moment ; favoris, renommage, sélection multiple (Ctrl/Maj+clic, Ctrl+A, clic sur une date des sessions =
+- **Clips et Sessions** : favoris, renommage, sélection multiple (Ctrl/Maj+clic, Ctrl+A, clic sur une date des sessions =
   toute la journée) et suppression groupée.
 - **Éditeur** (un clic sur un clip ou une session l'ouvre directement) : frise avec forme d'onde, **zoomable à la molette** (Maj+molette pour défiler, Ctrl+0 ou « Tout voir » pour revenir, la frise suit la lecture), temps affiché sous la souris, vidéo qui montre l'image de la coupe pendant qu'on tire une poignée, annuler / refaire (Ctrl+Z / Ctrl+Y), « Réinitialiser » la sélection, sélection qu'on déplace d'un bloc en la faisant glisser, repères posés (touche en jeu ou + Repère),
   barre de lecture au survol de la vidéo (repères cliquables dessus), « Garder les 15 s / 30 s / 1 min », sélection en boucle (R),

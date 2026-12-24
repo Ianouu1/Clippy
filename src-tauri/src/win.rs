@@ -201,7 +201,7 @@ pub struct Window {
 }
 
 /// Met la fenêtre choisie au premier plan (rouverte si réduite) : une fenêtre réduite n'envoie aucune image,
-/// et sous Windows 10 on filme l'écran à son emplacement, donc rien ne doit la cacher au démarrage.
+/// et si la copie échoue sous Windows 10 on filme l'écran à son emplacement, donc rien ne doit la cacher.
 pub fn bring_front(hwnd: isize) {
     use windows::Win32::UI::WindowsAndMessaging::{
         IsIconic, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE,
@@ -242,17 +242,24 @@ pub struct Mirror {
 }
 
 impl Mirror {
-    pub fn new(source: isize, w: i32, h: i32) -> Option<Mirror> {
+    /// `whole` : fenêtre entière (barre de titre comprise), suivie quand sa taille change ; sinon son contenu seul, étiré.
+    pub fn new(source: isize, w: i32, h: i32, whole: bool) -> Option<Mirror> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
-            let made = mirror_window(source, w, h);
-            let _ = tx.send(made.as_ref().ok().map(|h| Mirror { hwnd: h.0 as isize, thread: GetCurrentThreadId() }));
-            if made.is_err() {
-                return;
+            use windows::Win32::UI::WindowsAndMessaging::{SetTimer, WM_TIMER};
+            let made = mirror_window(source, w, h, whole);
+            let _ = tx.send(made.as_ref().ok().map(|(h, _)| Mirror { hwnd: h.0 as isize, thread: GetCurrentThreadId() }));
+            let Ok((_, thumb)) = made else { return };
+            if whole {
+                SetTimer(None, 0, 50, None);
             }
+            let mut last = None;
             // Les fenêtres disparaissent avec ce fil, quand `Drop` envoie WM_QUIT.
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER {
+                    fit_mirror(thumb, source, w, h, &mut last);
+                }
                 windows::Win32::UI::WindowsAndMessaging::DispatchMessageW(&msg);
             }
         });
@@ -268,7 +275,37 @@ impl Drop for Mirror {
     }
 }
 
-unsafe fn mirror_window(source: isize, w: i32, h: i32) -> windows::core::Result<HWND> {
+/// Montre la partie visible de la fenêtre, entière et centrée dans la copie (bandes noires si sa forme change).
+unsafe fn fit_mirror(thumb: isize, source: isize, w: i32, h: i32, last: &mut Option<RECT>) {
+    use windows::Win32::Graphics::Dwm::{DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE};
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+    let (win, mut r) = (HWND(source as *mut _), RECT::default());
+    // Réduite : Windows la range à (-32000, -32000), on garde la dernière image.
+    if unsafe { IsIconic(win).as_bool() || GetWindowRect(win, &mut r).is_err() } {
+        return;
+    }
+    let Some(f) = frame_bounds(source) else { return };
+    let (sw, sh) = (f.right - f.left, f.bottom - f.top);
+    let (x, y) = (f.left - r.left, f.top - r.top);
+    let src = RECT { left: x, top: y, right: x + sw, bottom: y + sh };
+    if sw <= 0 || sh <= 0 || *last == Some(src) {
+        return;
+    }
+    let k = (w as f64 / sw as f64).min(h as f64 / sh as f64);
+    let (dw, dh) = ((sw as f64 * k).round() as i32, (sh as f64 * k).round() as i32);
+    let (dx, dy) = ((w - dw) / 2, (h - dh) / 2);
+    let props = DWM_THUMBNAIL_PROPERTIES {
+        dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE,
+        rcDestination: RECT { left: dx, top: dy, right: dx + dw, bottom: dy + dh },
+        rcSource: src,
+        ..Default::default()
+    };
+    if unsafe { DwmUpdateThumbnailProperties(thumb, &props) }.is_ok() {
+        *last = Some(src);
+    }
+}
+
+unsafe fn mirror_window(source: isize, w: i32, h: i32, whole: bool) -> windows::core::Result<(HWND, isize)> {
     use windows::core::w;
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::Graphics::Dwm::{
@@ -296,19 +333,32 @@ unsafe fn mirror_window(source: isize, w: i32, h: i32) -> windows::core::Result<
             rcDestination: RECT { left: 0, top: 0, right: w, bottom: h },
             opacity: 255,
             fVisible: true.into(),
-            fSourceClientAreaOnly: true.into(),
+            fSourceClientAreaOnly: (!whole).into(),
             ..Default::default()
         };
         DwmUpdateThumbnailProperties(thumb, &props)?;
-        Ok(win)
+        if whole {
+            fit_mirror(thumb, source, w, h, &mut None);
+        }
+        Ok((win, thumb))
     }
 }
 
-/// Partie visible de la fenêtre (sans l'ombre invisible de Windows), relative à son écran, dimensions paires.
-pub fn window_area_on(hwnd: isize, monitor: RECT) -> Option<(i32, i32, i32, i32)> {
+/// Partie visible de la fenêtre, sans l'ombre invisible de Windows.
+pub fn frame_bounds(hwnd: isize) -> Option<RECT> {
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     let mut r = RECT::default();
     unsafe { DwmGetWindowAttribute(HWND(hwnd as *mut _), DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32).ok()? };
+    Some(r)
+}
+
+pub fn window_exists(hwnd: isize) -> bool {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(hwnd as *mut _))).as_bool() }
+}
+
+/// La même, relative à son écran, dimensions paires.
+pub fn window_area_on(hwnd: isize, monitor: RECT) -> Option<(i32, i32, i32, i32)> {
+    let r = frame_bounds(hwnd)?;
     let (l, t) = (r.left.max(monitor.left), r.top.max(monitor.top));
     let (w, h) = ((r.right.min(monitor.right) - l) & !1, (r.bottom.min(monitor.bottom) - t) & !1);
     (w >= 16 && h >= 16).then_some((l - monitor.left, t - monitor.top, w, h))

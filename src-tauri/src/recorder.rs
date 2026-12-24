@@ -208,10 +208,12 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         // ffmpeg mort (changement de mode d'affichage, pilote…) : on clôt, la boucle relance une nouvelle partie.
         let died = matches!(rec.child.try_wait(), Ok(Some(_)));
         let game_gone = rec.pid.is_some_and(|p| !win::process_alive(p));
-        if died || game_gone {
+        // Copie d'une fenêtre choisie : une fois la fenêtre fermée, il n'y aurait plus que du noir.
+        let window_gone = rec.pid.is_none() && rec.mirror.is_some() && !win::window_exists(rec.fg.hwnd);
+        if died || game_gone || window_gone {
             let rec = guard.take().unwrap();
             drop(guard);
-            let why = if game_gone { "jeu fermé".into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
+            let why = if game_gone { "jeu fermé".into() } else if window_gone { "fenêtre fermée".into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
             log(&format!("fin de {} ({why})", rec.path.display()));
             rec.overlay(app, &cfg, false);
             let _ = app.emit("status", sh.status());
@@ -580,18 +582,33 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     // du GPU au jeu. Windows 10 entoure de jaune ce qui est capturé : on capture donc une copie hors de l'écran.
     let game_window = big && !window && pid.is_some();
     let sw = (1080 * mw / mh) & !1;
-    let mirror = if game_window && !win::window_capture_borderless() { win::Mirror::new(fg.hwnd, sw, 1080) } else { None };
+    let mut mirror = if game_window && !win::window_capture_borderless() { win::Mirror::new(fg.hwnd, sw, 1080, false) } else { None };
     let small = game_window
         .then(|| format!("gfxcapture=hwnd={}:max_framerate={}:width={sw}:height=1080:resize_mode=scale_aspect", mirror.as_ref().map_or(fg.hwnd, |m| m.hwnd) as usize, cfg.fps))
         .filter(|s| try_ffmpeg(cfg, s, &["-c:v".into(), "wrapped_avframe".into()]).is_ok());
     let big = big && small.is_none();
+    // Fenêtre choisie sous Windows 10 : même copie, à la taille de la fenêtre au départ. Elle la suit partout, même cachée.
+    let mut copy = None;
+    if let Some(r) = win::frame_bounds(fg.hwnd).filter(|_| window && !win::window_capture_borderless()) {
+        let (w, h) = ((r.right - r.left) & !1, (r.bottom - r.top) & !1);
+        mirror = win::Mirror::new(fg.hwnd, w, h, true);
+        copy = mirror
+            .as_ref()
+            .map(|m| format!("gfxcapture=hwnd={}:max_framerate={}:width={w}:height={h}", m.hwnd as usize, cfg.fps))
+            .filter(|s| try_ffmpeg(cfg, s, &["-c:v".into(), "wrapped_avframe".into()]).inspect_err(|e| { log(&format!("copie de fenêtre refusée : {e}")); }).is_ok());
+        if copy.is_none() {
+            mirror = None;
+        }
+    }
     let (src, key) = if let Some(s) = small {
         (s, "game".to_string())
+    } else if let Some(s) = copy {
+        (s, "window".to_string())
     } else if window && win::window_capture_borderless() {
         (format!("gfxcapture=hwnd={}:max_framerate={}:width=-2:height=-2", fg.hwnd as usize, cfg.fps), "window".to_string())
     } else if let Some((x, y, w, h)) = area {
-        // Windows 10 : la capture de fenêtre impose un cadre jaune, on filme donc l'écran recadré sur la fenêtre.
-        // shortcut: ce qui passe devant la fenêtre est filmé et un déplacement n'est pas suivi ; Windows 11 n'a pas ce souci.
+        // La copie a échoué : l'écran recadré sur la fenêtre.
+        // shortcut: ce qui passe devant est filmé et un déplacement n'est pas suivi, à revoir si la copie échoue vraiment quelque part.
         (format!("{screen}:offset_x={x}:offset_y={y}:video_size={w}x{h}"), screen.clone())
     } else {
         (screen.clone(), screen)
@@ -827,10 +844,75 @@ mod tests {
     fn mirror() {
         let cfg = Config::default().normalized();
         let src = win::windows().into_iter().find(|w| !w.minimized).expect("une fenêtre ouverte");
-        let m = win::Mirror::new(src.hwnd, 1920, 1080).expect("copie");
+        let m = win::Mirror::new(src.hwnd, 1920, 1080, false).expect("copie");
         let grab = format!("gfxcapture=hwnd={}:max_framerate=60:width=1920:height=1080", m.hwnd as usize);
         try_ffmpeg(&cfg, &grab, &["-c:v".into(), "wrapped_avframe".into()]).unwrap();
         println!("copie de {} filmée", src.exe);
+    }
+
+    /// Enregistre une fenêtre verte immobile qu'on déplace, cache, agrandit et réduit : le milieu de l'image doit rester vert.
+    /// `cargo test follow_window -- --ignored --nocapture` (ouvre deux petites fenêtres ~12 s).
+    #[test]
+    #[ignore]
+    fn follow_window() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOZORDER, SW_MINIMIZE, SW_SHOWNOACTIVATE};
+        let form = |title: &str, color: &str| {
+            let ps = format!("Add-Type -A System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text='{title}'; $f.BackColor='{color}'; $f.StartPosition='Manual'; $f.Left=100; $f.Top=100; $f.Width=800; $f.Height=500; $f.ShowDialog()");
+            let child = Command::new("powershell").args(["-NoProfile", "-Command", &ps]).creation_flags(NO_WINDOW).spawn().unwrap();
+            let t = Instant::now();
+            loop {
+                if let Some(w) = win::windows().into_iter().find(|w| w.title == title) {
+                    break (child, w.hwnd);
+                }
+                assert!(t.elapsed() < Duration::from_secs(10), "fenêtre de test absente");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let (mut a, green) = form("clippy-vert", "Lime");
+        let (mut b, red) = form("clippy-rouge", "Red");
+        let dir = std::env::temp_dir().join("clippy-follow");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut cfg = Config::load(); // le ffmpeg de Clippy, pas celui du PATH
+        cfg.videos_dir = dir.to_string_lossy().into_owned();
+        std::fs::create_dir_all(cfg.sessions_dir().join(".clippy")).unwrap();
+        let fg = win::describe(HWND(green as *mut _)).unwrap();
+        let mut rec = start(&cfg, &fg, None, true).unwrap();
+        let copied = rec.mirror.is_some();
+        let pos = |h: isize, x, y, w, hh| unsafe { SetWindowPos(HWND(h as *mut _), None, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE).unwrap() };
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        wait(2000);
+        for i in 0..40 {
+            pos(green, 100 + i * 20, 100 + i * 8, 800, 500);
+            wait(25);
+        }
+        unsafe { SetWindowPos(HWND(red as *mut _), Some(HWND_TOPMOST), 900, 420, 800, 500, SWP_NOACTIVATE).unwrap() };
+        wait(1000);
+        pos(green, -400, 200, 800, 500);
+        wait(1000);
+        let far = win::screens().into_iter().map(|s| s.rect).max_by_key(|r| r.right).unwrap();
+        pos(green, far.left + 50, far.top + 50, 500, 700);
+        wait(1500);
+        unsafe {
+            let _ = ShowWindow(HWND(green as *mut _), SW_MINIMIZE);
+            wait(1500);
+            let _ = ShowWindow(HWND(green as *mut _), SW_SHOWNOACTIVATE);
+        }
+        wait(1000);
+        let audio = rec.audio.take().unwrap();
+        std::thread::spawn(move || audio.stop());
+        let t = Instant::now();
+        while rec.child.try_wait().unwrap().is_none() && t.elapsed() < Duration::from_secs(8) {
+            wait(50);
+        }
+        let clean = matches!(rec.child.try_wait(), Ok(Some(s)) if s.success());
+        let _ = (rec.child.kill(), a.kill(), b.kill());
+        let raw = Command::new(&cfg.ffmpeg).args(["-v", "error", "-i"]).arg(&rec.path).args(["-vf", "fps=4,crop=2:2:iw/2:ih/2,format=rgb24", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+        let px: Vec<_> = raw.chunks(12).map(|p| (p[0], p[1], p[2])).collect();
+        println!("{} ({} images à 4/s) copie={copied} : {px:?}", rec.path.display(), px.len());
+        assert!(clean, "ffmpeg ne s'est pas arrêté proprement");
+        assert!(copied && px.len() >= 32, "vidéo trop courte ou sans copie");
+        assert!(px.iter().skip(1).all(|p| p.1 > 200 && p.0 < 60 && p.2 < 60), "la fenêtre a été perdue");
     }
 
     /// Dépend de l'écran branché : `cargo test screen_probe -- --ignored --nocapture`.
