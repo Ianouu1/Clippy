@@ -6,7 +6,7 @@ use std::process::ChildStdin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use wasapi::{initialize_mta, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+use wasapi::{initialize_mta, AudioClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
 pub const RATE: usize = 48000;
 /// Ordre des pistes dans le fichier. La 0 (tout + micro) est celle que lisent tous les lecteurs.
@@ -24,6 +24,9 @@ pub fn base_labels() -> Vec<String> {
     l
 }
 
+/// Process de Discord, pour sa piste (retrouvé s'il redémarre pendant la partie).
+pub const DISCORD: [&str; 3] = ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"];
+
 type Buf = Arc<Mutex<VecDeque<f32>>>;
 /// (piste, file) : une file par capture. Deux process d'une même appli partagent la piste, mélangés et jamais mis bout à bout.
 type Bufs = Arc<Mutex<Vec<(usize, Buf)>>>;
@@ -34,26 +37,42 @@ enum Source {
     Mic(String),
 }
 
+/// Sortie du PC imposée par les tests, pour simuler un changement de casque sans toucher aux réglages de Windows.
+#[cfg(test)]
+static TEST_OUT: Mutex<Option<String>> = Mutex::new(None);
+
+/// Périphérique que la source doit écouter maintenant (None : une appli, quel que soit son périphérique).
+fn device(src: &Source) -> Result<Option<Device>, wasapi::WasapiError> {
+    let e = DeviceEnumerator::new()?;
+    Ok(Some(match src {
+        Source::App(_) => return Ok(None),
+        #[cfg(test)]
+        Source::System if TEST_OUT.lock().unwrap().is_some() => e.get_device(TEST_OUT.lock().unwrap().as_ref().unwrap())?,
+        Source::System => e.get_default_device(Direction::Render)?,
+        Source::Mic(name) => {
+            let named = (name != "default")
+                .then(|| e.get_device_collection(Direction::Capture).ok())
+                .flatten()
+                .and_then(|c| c.into_iter().flatten().find(|d| d.get_friendlyname().ok().as_deref() == Some(name.as_str())));
+            match named {
+                Some(d) => d,
+                None => e.get_default_device(Direction::Capture)?,
+            }
+        }
+    }))
+}
+
 /// Capture une source en stéréo 48 kHz f32 dans `buf`. Une erreur ne coupe jamais l'enregistrement.
 fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
         let _ = initialize_mta();
         let fmt = WaveFormat::new(32, 32, SampleType::Float, RATE, 2, None);
-        let mut client = match &src {
-            Source::System => DeviceEnumerator::new()?.get_default_device(Direction::Render)?.get_iaudioclient()?,
-            Source::App(pid) => AudioClient::new_application_loopback_client(*pid, true)?,
-            Source::Mic(name) => {
-                let e = DeviceEnumerator::new()?;
-                let named = (name != "default")
-                    .then(|| e.get_device_collection(Direction::Capture).ok())
-                    .flatten()
-                    .and_then(|c| c.into_iter().flatten().find(|d| d.get_friendlyname().ok().as_deref() == Some(name.as_str())));
-                match named {
-                    Some(d) => d,
-                    None => e.get_default_device(Direction::Capture)?,
-                }
-                .get_iaudioclient()?
-            }
+        let dev = device(&src)?;
+        let id = dev.as_ref().map(|d| d.get_id()).transpose()?;
+        let mut client = match (&src, &dev) {
+            (Source::App(pid), _) => AudioClient::new_application_loopback_client(*pid, true)?,
+            (_, Some(d)) => d.get_iaudioclient()?,
+            _ => return Err("pas de périphérique".into()),
         };
         let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
         client.initialize_client(&fmt, Direction::Capture, mode, None)?;
@@ -61,7 +80,15 @@ fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
         let cap = client.get_audiocaptureclient()?;
         client.start_stream()?;
         let mut raw: VecDeque<u8> = VecDeque::new();
+        let mut checked = Instant::now();
         while !stop.load(Ordering::Relaxed) {
+            // Sortie ou micro changé (casque branché, télé…) : Windows ne nous y emmène pas, on rouvre sur le nouveau.
+            if id.is_some() && checked.elapsed() > Duration::from_secs(1) {
+                checked = Instant::now();
+                if device(&src)?.map(|d| d.get_id()).transpose()? != id {
+                    break;
+                }
+            }
             if event.wait_for_event(200).is_err() {
                 continue; // rien ne joue
             }
@@ -83,10 +110,9 @@ fn capture(src: Source, buf: Buf, stop: Arc<AtomicBool>) {
     };
     // Échec (appli pas encore prête, casque débranché, périphérique changé) : on réessaie tant que ça enregistre.
     while !stop.load(Ordering::Relaxed) {
-        if let Err(e) = run() {
-            eprintln!("capture audio : {e}");
-        }
-        for _ in 0..25 {
+        let Err(e) = run() else { continue }; // arrêt demandé, ou périphérique changé
+        eprintln!("capture audio : {e}");
+        for _ in 0..5 {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
@@ -108,7 +134,7 @@ pub type Levels = Arc<Mutex<Vec<Vec<u8>>>>;
 
 impl Audio {
     /// `t0` est fixé quand ffmpeg commence à lire le son, c.-à-d. au début de la vidéo : sert aux marqueurs.
-    pub fn start(out: ChildStdin, game_pid: Option<u32>, discord_pid: Option<u32>, mic: &str, t0: Arc<OnceLock<Instant>>) -> Audio {
+    pub fn start(out: ChildStdin, game_pid: Option<u32>, mic: &str, t0: Arc<OnceLock<Instant>>) -> Audio {
         let stop = Arc::new(AtomicBool::new(false));
         let bufs = Bufs::default();
         let labels = Arc::new(Mutex::new(base_labels()));
@@ -116,7 +142,7 @@ impl Audio {
         let sources = [
             Some(Source::System),
             game_pid.map(Source::App),
-            discord_pid.map(Source::App),
+            None, // Discord : `watch_apps`, qui le retrouve s'il (re)démarre
             (!mic.is_empty()).then(|| Source::Mic(mic.to_string())),
         ];
         for (i, src) in sources.into_iter().enumerate() {
@@ -126,7 +152,7 @@ impl Audio {
                 threads.push(std::thread::spawn(move || capture(src, b, s)));
             }
         }
-        let skip: Vec<u32> = [game_pid, discord_pid, Some(std::process::id())].into_iter().flatten().collect();
+        let skip: Vec<u32> = [game_pid, Some(std::process::id())].into_iter().flatten().collect();
         let (b, s, l) = (bufs.clone(), stop.clone(), labels.clone());
         threads.push(std::thread::spawn(move || watch_apps(b, l, skip, s)));
         let (s, lv) = (stop.clone(), Levels::default());
@@ -141,13 +167,19 @@ impl Audio {
     }
 }
 
-/// Toutes les 2 s : chaque appli qui joue du son (hors jeu, Discord, Clippy) reçoit sa piste et sa capture.
+/// Toutes les 2 s : Discord s'il vient de (re)démarrer, puis chaque appli qui joue du son (hors jeu et Clippy) reçoit sa piste et sa capture.
 fn watch_apps(bufs: Bufs, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, stop: Arc<AtomicBool>) {
     let _ = initialize_mta();
-    let skip_exe: Vec<String> = skip.iter().filter_map(|&p| crate::win::exe_name(p)).map(|e| e.to_lowercase()).collect();
+    let skip_exe: Vec<String> = skip.iter().filter_map(|&p| crate::win::exe_name(p)).chain(DISCORD.map(String::from)).map(|e| e.to_lowercase()).collect();
     let mut seen: Vec<u32> = vec![];
     let mut threads = vec![];
     let mut live: Vec<(u32, usize, Buf, Arc<AtomicBool>)> = vec![];
+    let mut add = |live: &mut Vec<_>, pid: u32, slot: usize| {
+        let (b, s) = (Buf::default(), Arc::new(AtomicBool::new(false)));
+        bufs.lock().unwrap().push((slot, b.clone()));
+        live.push((pid, slot, b.clone(), s.clone()));
+        threads.push(std::thread::spawn(move || capture(Source::App(pid), b, s)));
+    };
     while !stop.load(Ordering::Relaxed) {
         // Process fermé : sa capture continuerait d'envoyer du silence.
         live.retain(|(pid, _, buf, end)| {
@@ -159,6 +191,11 @@ fn watch_apps(bufs: Bufs, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, stop:
             }
             alive
         });
+        if !live.iter().any(|l| l.1 == 2) {
+            if let Some(pid) = crate::win::root_process(&DISCORD) {
+                add(&mut live, pid, 2);
+            }
+        }
         for pid in playing_pids().unwrap_or_default() {
             if seen.contains(&pid) || skip.contains(&pid) {
                 continue;
@@ -188,10 +225,7 @@ fn watch_apps(bufs: Bufs, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, stop:
             if live.iter().any(|(p, k, ..)| *k == slot && crate::win::descends_from(pid, *p)) {
                 continue;
             }
-            let (b, s) = (Buf::default(), Arc::new(AtomicBool::new(false)));
-            bufs.lock().unwrap().push((slot, b.clone()));
-            live.push((pid, slot, b.clone(), s.clone()));
-            threads.push(std::thread::spawn(move || capture(Source::App(pid), b, s)));
+            add(&mut live, pid, slot);
         }
         for _ in 0..10 {
             if stop.load(Ordering::Relaxed) {
@@ -354,7 +388,7 @@ mod tests {
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        let audio = Audio::start(enc.stdin.take().unwrap(), None, None, "", Arc::default());
+        let audio = Audio::start(enc.stdin.take().unwrap(), None, "", Arc::default());
         let play = format!("(New-Object Media.SoundPlayer '{}').PlaySync()", wav.display());
         for _ in 0..2 {
             assert!(Command::new("powershell").args(["-NoProfile", "-Command", &play]).status().unwrap().success());
@@ -369,5 +403,49 @@ mod tests {
         let mute = part.chunks(RATE / 200).filter(|c| c.iter().all(|v| v.abs() < 1e-4)).count();
         println!("blocs muets : {mute} sur {}", part.len() / (RATE / 200));
         assert_eq!(mute, 0);
+    }
+
+    /// La sortie du PC change pendant la capture : le son de la nouvelle doit arriver. `cargo test follows_output -- --ignored --nocapture`
+    /// (joue un son très faible sur la sortie par défaut ; demande deux sorties audio).
+    #[test]
+    #[ignore]
+    fn follows_output() {
+        let _ = initialize_mta();
+        let e = DeviceEnumerator::new().unwrap();
+        let main = e.get_default_device(Direction::Render).unwrap().get_id().unwrap();
+        let ids: Vec<String> = e.get_device_collection(Direction::Render).unwrap().into_iter().flatten().filter_map(|d| d.get_id().ok()).collect();
+        let other = ids.into_iter().find(|i| *i != main).expect("une seule sortie audio");
+        *TEST_OUT.lock().unwrap() = Some(other);
+        let wav = std::env::temp_dir().join("clippy-sortie.wav");
+        let ff = crate::config::Config::load().ffmpeg;
+        assert!(std::process::Command::new(ff).args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=1234:r=48000:d=8,volume=0.05"]).arg(&wav).status().unwrap().success());
+        let (buf, stop) = (Buf::default(), Arc::new(AtomicBool::new(false)));
+        let t = { let (b, s) = (buf.clone(), stop.clone()); std::thread::spawn(move || capture(Source::System, b, s)) };
+        let ps = format!("(New-Object Media.SoundPlayer '{}').PlaySync()", wav.display());
+        let mut play = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ps]).spawn().unwrap();
+        // Part du son à 1234 Hz : le reste de ce que joue le PC ne compte pas.
+        let tone = || {
+            buf.lock().unwrap().clear();
+            std::thread::sleep(Duration::from_millis(1000));
+            let x: Vec<f32> = buf.lock().unwrap().iter().step_by(2).copied().collect();
+            let (mut c, mut s) = (0f64, 0f64);
+            for (i, v) in x.iter().enumerate() {
+                let a = i as f64 * 1234.0 * std::f64::consts::TAU / RATE as f64;
+                c += *v as f64 * a.cos();
+                s += *v as f64 * a.sin();
+            }
+            c.hypot(s) / x.len().max(1) as f64
+        };
+        std::thread::sleep(Duration::from_millis(2000));
+        let before = tone();
+        *TEST_OUT.lock().unwrap() = None;
+        std::thread::sleep(Duration::from_millis(1700));
+        let after = tone();
+        stop.store(true, Ordering::Relaxed);
+        t.join().unwrap();
+        let _ = play.wait();
+        let _ = std::fs::remove_file(&wav);
+        println!("avant le changement {before:.6}, après {after:.6}");
+        assert!(after > 1e-4 && before < after / 10.0);
     }
 }

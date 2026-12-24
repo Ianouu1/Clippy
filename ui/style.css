@@ -295,6 +295,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .unit input { width: 90px !important; text-align: right; }
 .hk-row { display: flex; justify-content: flex-end; gap: 6px; }
 .hk { width: 180px !important; text-align: center; cursor: pointer; font-family: var(--mono); font-weight: 600; }
+.hk.bad { border-color: var(--rec) !important; }
 /* Choix côte à côte */
 .seg { display: flex; padding: 3px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line2); }
 .seg label { padding: 6px 16px; border-radius: 4px; color: var(--muted); cursor: pointer; white-space: nowrap; }

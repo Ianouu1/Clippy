@@ -101,13 +101,29 @@ pub fn data_dir() -> PathBuf {
     d
 }
 
+/// Écrit à côté puis remplace d'un coup : une coupure de courant laisse l'ancien fichier entier, jamais la moitié du nouveau.
+pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let mut f = std::fs::File::create(&tmp)?;
+    let res = f.write_all(data).and_then(|_| f.sync_all());
+    drop(f);
+    let res = res.and_then(|_| std::fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 impl Config {
     pub fn load() -> Config {
         std::fs::read(data_dir().join("config.json")).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()).unwrap_or_default().normalized()
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        std::fs::write(data_dir().join("config.json"), serde_json::to_vec_pretty(self)?)
+        write_atomic(&data_dir().join("config.json"), &serde_json::to_vec_pretty(self)?)
     }
 
     pub fn normalized(mut self) -> Config {

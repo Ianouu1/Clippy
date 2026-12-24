@@ -377,6 +377,11 @@ pub fn window_exists(hwnd: isize) -> bool {
     unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(hwnd as *mut _))).as_bool() }
 }
 
+/// Existe encore et n'a pas été cachée par son appli (réduite compte comme montrée).
+pub fn window_shown(hwnd: isize) -> bool {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(HWND(hwnd as *mut _)).as_bool() }
+}
+
 /// La même, relative à son écran, dimensions paires.
 pub fn window_area_on(hwnd: isize, monitor: RECT) -> Option<(i32, i32, i32, i32)> {
     let r = frame_bounds(hwnd)?;
@@ -572,17 +577,18 @@ pub const HOTKEY_CLIP: i32 = 2;
 pub const HOTKEY_RECORD: i32 = 3;
 pub const HOTKEY_CLIP_END: i32 = 4;
 
-/// Fil des raccourcis globaux. `reload` est appelé à chaque WM_APP pour relire les touches.
-pub fn hotkey_loop(keys: impl Fn() -> [String; 4], on_hotkey: impl Fn(i32), thread_id: &std::sync::atomic::AtomicU32) {
+/// Fil des raccourcis globaux, relus à chaque WM_APP. `taken` reçoit ceux que Windows refuse (déjà pris par un autre logiciel).
+pub fn hotkey_loop(keys: impl Fn() -> [String; 4], on_hotkey: impl Fn(i32), taken: impl Fn(Vec<String>), thread_id: &std::sync::atomic::AtomicU32) {
     unsafe {
         thread_id.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
         let register = || {
-            for (id, k) in [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END].into_iter().zip(keys()) {
+            let ids = [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END];
+            // Tous rendus d'abord : deux touches échangées entre elles se gêneraient.
+            for id in ids {
                 let _ = UnregisterHotKey(None, id);
-                if let Some((m, vk)) = parse_hotkey(&k) {
-                    let _ = RegisterHotKey(None, id, m, vk);
-                }
             }
+            let ok = |id, k: &str| parse_hotkey(k).is_some_and(|(m, vk)| RegisterHotKey(None, id, m, vk).is_ok());
+            taken(ids.into_iter().zip(keys()).filter(|(id, k)| !k.is_empty() && !ok(*id, k)).map(|(_, k)| k).collect());
         };
         register();
         let mut msg = MSG::default();

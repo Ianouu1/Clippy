@@ -51,6 +51,10 @@ pub struct Rec {
     moved_to: Option<windows::Win32::Foundation::RECT>,
     /// Copie du jeu que ffmpeg filme : doit vivre aussi longtemps que lui.
     mirror: Option<win::Mirror>,
+    /// ffmpeg filme une fenêtre (ou sa copie), pas l'écran.
+    by_window: bool,
+    /// Micro choisi absent au départ : celui par défaut est enregistré.
+    mic_missing: bool,
 }
 
 impl Rec {
@@ -64,7 +68,8 @@ impl Rec {
             return;
         }
         if rec {
-            crate::overlay::show(app, self.fg.monitor, "rec", "Enregistrement", &self.game);
+            let sub = if self.mic_missing { "Micro choisi absent : micro par défaut" } else { &self.game };
+            crate::overlay::show(app, self.fg.monitor, "rec", "Enregistrement", sub);
         } else {
             let n = self.markers.len();
             let mk = match n { 0 => String::new(), 1 => " · 1 repère".into(), n => format!(" · {n} repères") };
@@ -79,11 +84,17 @@ impl Rec {
         }
     }
 
-    fn save_meta(&self, complete: bool, duration: f64) {
+    /// `duration` : durée lue dans la vidéo (None : pas encore finie, ou illisible).
+    fn save_meta(&self, complete: bool, duration: Option<f64>) {
         let tracks = self.tracks.lock().unwrap().clone();
         // Clips instantanés : leurs passages comptent comme clippés (ceux encore en attente sont coupés en fin de session).
         let clipped = self.ranges.lock().unwrap().iter().map(|r| (r.start, r.end)).collect();
-        media::write_meta(&self.path, &media::Meta { duration, markers: self.markers.clone(), game: self.game.clone(), tracks, complete, favorite: false, clipped, deleted: 0, from: None });
+        let estimate = if complete { self.now() } else { 0.0 };
+        media::edit_meta(&self.path, |m| {
+            (m.duration, m.probed) = (duration.unwrap_or(estimate), duration.is_some());
+            (m.markers, m.game, m.tracks) = (self.markers.clone(), self.game.clone(), tracks);
+            (m.clipped, m.complete) = (clipped, complete);
+        });
     }
 }
 
@@ -97,6 +108,10 @@ pub struct Shared {
     /// Dernier jeu / dernière fenêtre vus au premier plan : cible du bouton Enregistrer cliqué depuis Clippy.
     last: Mutex<(Option<win::Foreground>, Option<win::Foreground>)>,
     pub hotkey_thread: AtomicU32,
+    /// Raccourcis refusés par Windows (déjà pris par un autre logiciel).
+    pub taken_keys: Mutex<Vec<String>>,
+    /// Sessions en train d'être finalisées en arrière-plan.
+    pub finishing: AtomicU32,
 }
 
 #[derive(Serialize, Clone)]
@@ -111,7 +126,7 @@ pub struct Status {
 
 impl Shared {
     pub fn new(cfg: Config) -> Arc<Shared> {
-        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), dismissed: AtomicBool::new(false), last: Mutex::new((None, None)), hotkey_thread: AtomicU32::new(0) })
+        Arc::new(Shared { cfg: Mutex::new(cfg), rec: Mutex::new(None), ignored: Mutex::new(None), dismissed: AtomicBool::new(false), last: Mutex::new((None, None)), hotkey_thread: AtomicU32::new(0), taken_keys: Mutex::default(), finishing: AtomicU32::new(0) })
     }
 
     /// Un jeu a été arrêté à la main et tourne encore.
@@ -180,14 +195,15 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
                 let c = sh.cfg();
                 [c.marker_hotkey, c.clip_hotkey, c.record_hotkey, c.clip_end_hotkey]
             };
-            win::hotkey_loop(keys, |id| on_hotkey(&app, &sh, id), &sh.hotkey_thread);
+            win::hotkey_loop(keys, |id| on_hotkey(&app, &sh, id), |k| hotkeys_taken(&app, &sh, k), &sh.hotkey_thread);
         });
     }
     {
         let (sh, app) = (sh.clone(), app.clone());
         std::thread::spawn(move || {
             let cfg = sh.cfg();
-            if media::repair_all(&cfg) + media::cleanup(&cfg, sh.recording_path().as_deref()) > 0 {
+            let n = media::repair_all(&cfg) + media::fix_durations(&cfg);
+            if n + media::cleanup(&cfg, &sh.recording_path().into_iter().collect::<Vec<_>>()) > 0 {
                 let _ = app.emit("media-changed", ());
             }
         });
@@ -198,6 +214,31 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
             std::thread::sleep(Duration::from_secs(2));
             tick(&app, &sh, &mut candidate);
         }
+    });
+}
+
+/// Prévient une fois quand un raccourci est déjà pris, et tient la liste à jour pour les Réglages.
+fn hotkeys_taken(app: &AppHandle, sh: &Shared, keys: Vec<String>) {
+    let old = std::mem::replace(&mut *sh.taken_keys.lock().unwrap(), keys.clone());
+    let _ = app.emit("taken-keys", &keys);
+    if keys.is_empty() || keys == old {
+        return;
+    }
+    log(&format!("raccourcis déjà pris : {}", keys.join(", ")));
+    if sh.cfg().overlay {
+        if let Some(s) = win::screens().first() {
+            crate::overlay::show(app, s.rect, "end", "Raccourci déjà pris", &keys.join(", "));
+        }
+    }
+}
+
+/// Finalise une session en arrière-plan : la détection continue, la partie suivante démarre sans attendre.
+fn finish_later(app: &AppHandle, sh: &Arc<Shared>, rec: Rec) {
+    sh.finishing.fetch_add(1, Ordering::SeqCst);
+    let (app, sh) = (app.clone(), sh.clone());
+    std::thread::spawn(move || {
+        finish(&app, &sh, rec);
+        sh.finishing.fetch_sub(1, Ordering::SeqCst);
     });
 }
 
@@ -213,25 +254,33 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         if died || game_gone || window_gone {
             let rec = guard.take().unwrap();
             drop(guard);
+            // Capture tombée en pleine partie : reprise au prochain coup d'œil (sauf si elle tombe aussitôt, à chaque fois).
+            if died && !game_gone && rec.now() > 10.0 {
+                *candidate = rec.pid;
+            }
             let why = if game_gone { "jeu fermé".into() } else if window_gone { "fenêtre fermée".into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
             log(&format!("fin de {} ({why})", rec.path.display()));
             rec.overlay(app, &cfg, false);
             let _ = app.emit("status", sh.status());
-            finish(app, sh, rec);
+            finish_later(app, sh, rec);
             return;
         }
         // Le jeu a changé d'écran (ex. écran -> télé) : nouvelle capture sur le bon écran, deux fois de suite pour ignorer un glissé.
         let now_on = rec.pid.and_then(|_| win::window_monitor(rec.fg.hwnd)).filter(|m| *m != rec.fg.monitor);
-        if now_on.is_some() && now_on == rec.moved_to {
-            let mut fg = rec.fg.clone();
-            fg.monitor = now_on.unwrap();
+        // Le jeu a changé de fenêtre (écran de lancement puis jeu) : l'ancienne ne donnerait plus que du noir.
+        let new_window = win::foreground().filter(|f| Some(f.pid) == rec.pid && f.hwnd != rec.fg.hwnd && !win::window_shown(rec.fg.hwnd));
+        if let (Some(f), false) = (&new_window, rec.by_window) {
+            rec.fg.hwnd = f.hwnd; // écran filmé en entier : on suit juste la nouvelle fenêtre
+            return;
+        }
+        if new_window.is_some() || (now_on.is_some() && now_on == rec.moved_to) {
+            let fg = new_window.unwrap_or_else(|| win::Foreground { monitor: now_on.unwrap(), ..rec.fg.clone() });
             match start(&cfg, &fg, rec.pid, false) {
                 Ok(new) => {
                     let old = std::mem::replace(rec, new);
                     drop(guard);
                     let _ = app.emit("media-changed", ());
-                    let (app, sh) = (app.clone(), sh.clone());
-                    std::thread::spawn(move || finish(&app, &sh, old));
+                    finish_later(app, sh, old);
                 }
                 Err(e) => start_failed(app, &cfg, fg.monitor, &e),
             }
@@ -300,7 +349,7 @@ fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     }
     let range = if id == win::HOTKEY_MARKER {
         rec.markers.push(t);
-        rec.save_meta(false, 0.0);
+        rec.save_meta(false, None);
         let n = rec.markers.len();
         rec.flash(app, &cfg, "mk", "Repère posé", &format!("{} · {}", hms(t), if n == 1 { "1er repère".into() } else { format!("{n}e repère") }));
         None
@@ -354,18 +403,19 @@ pub fn dismiss_pause(sh: &Shared) -> Status {
 }
 
 pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
-    let current = sh.rec.lock().unwrap().take();
-    let stopping = current.is_some();
+    // Verrou gardé pendant le démarrage : sinon la détection automatique en lance un deuxième, que plus rien n'arrête.
+    let mut guard = sh.rec.lock().unwrap();
+    let stopping = guard.is_some();
     let mut res = Ok(());
-    match current {
+    match guard.take() {
         Some(rec) => {
+            drop(guard);
             // Arrêt à la main : on ne relance pas automatiquement ce jeu tant qu'il tourne.
             log(&format!("fin de {} (arrêt à la main)", rec.path.display()));
             sh.dismissed.store(false, Ordering::Relaxed);
             *sh.ignored.lock().unwrap() = if rec.pid.is_some() { Some(rec.fg.clone()) } else { win::foreground() };
             rec.overlay(app, &sh.cfg(), false);
-            let (app, sh) = (app.clone(), sh.clone());
-            std::thread::spawn(move || finish(&app, &sh, rec));
+            finish_later(app, sh, rec);
         }
         None => {
             let cfg = sh.cfg();
@@ -385,12 +435,13 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) -> Result<Status, String> {
                     start(&cfg, &f, pid, false)
                         .map(|rec| {
                             rec.overlay(app, &cfg, true);
-                            *sh.rec.lock().unwrap() = Some(rec);
+                            *guard = Some(rec);
                         })
                         .map_err(start_error)
                 }
                 None => Err("Aucun jeu trouvé : lance ton jeu, puis réessaie (ou utilise le raccourci en jeu).".into()),
             };
+            drop(guard);
         }
     }
     if sh.cfg().sounds {
@@ -416,7 +467,8 @@ fn ring_dir(session: &Path) -> PathBuf {
 }
 
 fn game_name(exe: &str) -> String {
-    match media::clean_name(exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']'], "") {
+    // Crochets, apostrophe droite et % ont un sens dans les noms de fichiers donnés à ffmpeg : il refusait de démarrer.
+    match media::clean_name(exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']', '%'], "").replace('\'', "’") {
         g if g.is_empty() => "Jeu".to_string(),
         g => g,
     }
@@ -436,16 +488,17 @@ pub fn record_source(app: &AppHandle, sh: &Arc<Shared>, kind: &str, id: i64) -> 
     }
     .ok_or("Cet écran ou cette fenêtre n'existe plus.")?;
     let cfg = sh.cfg();
-    if let Some(old) = sh.rec.lock().unwrap().take() {
-        let (app, sh) = (app.clone(), sh.clone());
-        std::thread::spawn(move || finish(&app, &sh, old));
+    let mut guard = sh.rec.lock().unwrap(); // gardé jusqu'au bout, comme dans `toggle`
+    if let Some(old) = guard.take() {
+        finish_later(app, sh, old);
     }
     if kind == "window" {
         win::bring_front(fg.hwnd);
     }
     let rec = start(&cfg, &fg, None, kind == "window").map_err(start_error)?;
     rec.overlay(app, &cfg, true);
-    *sh.rec.lock().unwrap() = Some(rec);
+    *guard = Some(rec);
+    drop(guard);
     if cfg.sounds {
         win::play(win::Sound::Start);
     }
@@ -665,10 +718,13 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         .spawn()?;
 
     let t0 = Arc::new(OnceLock::new());
-    let discord = win::root_process(&["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"]);
-    // shortcut: Discord lancé après le début de la partie n'est pas capturé sur sa piste (il reste dans "Tout").
+    let discord = win::root_process(&audio::DISCORD);
+    let mic_missing = !matches!(cfg.mic.as_str(), "" | "default") && !audio::list_mics().contains(&cfg.mic);
+    if mic_missing {
+        log(&format!("micro « {} » absent : micro par défaut", cfg.mic));
+    }
     let game_pid = Some(fg.pid).filter(|&p| p != 0 && Some(p) != discord);
-    let audio = Audio::start(child.stdin.take().unwrap(), game_pid, discord, &cfg.mic, t0.clone());
+    let audio = Audio::start(child.stdin.take().unwrap(), game_pid, &cfg.mic, t0.clone());
     let rec = Rec {
         child,
         tracks: audio.labels.clone(),
@@ -686,8 +742,10 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         fg: fg.clone(),
         moved_to: None,
         mirror,
+        by_window: src.starts_with("gfxcapture"),
+        mic_missing,
     };
-    rec.save_meta(false, 0.0);
+    rec.save_meta(false, None);
     log(&format!("début de {}", rec.path.display()));
     Ok(rec)
 }
@@ -767,11 +825,12 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
         // ffmpeg tué ou planté : la vidéo est lisible (Matroska) mais sans index, on le reconstruit.
         media::repair(&cfg, &rec.path);
     }
-    let duration = media::probe_duration(&cfg, &rec.path).unwrap_or_else(|| rec.now());
+    let real = media::probe_duration(&cfg, &rec.path);
+    let duration = real.unwrap_or_else(|| rec.now());
     if let Some(s) = rec.open_clip.take() {
         rec.ranges.lock().unwrap().push(Range { start: s, end: duration, state: State::Pending });
     }
-    rec.save_meta(true, duration);
+    rec.save_meta(true, real);
     if let Some(l) = levels {
         media::save_levels(&rec.path, std::mem::take(&mut *l.lock().unwrap()));
     }
@@ -787,7 +846,8 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
         let _ = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game, &|_| true);
     }
     let _ = std::fs::remove_dir_all(ring_dir(&rec.path));
-    media::cleanup(&cfg, Some(&rec.path));
+    // La partie suivante a pu démarrer entre-temps.
+    media::cleanup(&cfg, &sh.recording_path().into_iter().chain([rec.path.clone()]).collect::<Vec<_>>());
     let _ = app.emit("media-changed", ());
 }
 
@@ -838,11 +898,19 @@ pub fn selftest_follow(app: AppHandle, sh: Arc<Shared>, hwnd: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nom accepté par ffmpeg, qui refusait l'apostrophe et le %.
+    #[test]
+    fn game_names() {
+        assert_eq!(game_name("Baldur's Gate.exe"), "Baldur’s Gate");
+        assert_eq!(game_name("[100%].exe"), "100");
+        assert_eq!(game_name("%.exe"), "Jeu");
+    }
     /// Filme la copie d'une vraie fenêtre ouverte : `cargo test mirror -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn mirror() {
-        let cfg = Config::default().normalized();
+        let cfg = Config::load(); // le ffmpeg de Clippy, pas celui du PATH
         let src = win::windows().into_iter().find(|w| !w.minimized).expect("une fenêtre ouverte");
         let m = win::Mirror::new(src.hwnd, 1920, 1080, false).expect("copie");
         let grab = format!("gfxcapture=hwnd={}:max_framerate=60:width=1920:height=1080", m.hwnd as usize);
@@ -953,7 +1021,7 @@ mod tests {
     #[test]
     #[ignore]
     fn screen_probe() {
-        let cfg = Config::default().normalized();
+        let cfg = Config::load(); // le ffmpeg de Clippy, pas celui du PATH
         for s in win::screens() {
             let t = Instant::now();
             let r = check_screen(&cfg, &format!("ddagrab=output_idx={}:framerate=60", s.idx));

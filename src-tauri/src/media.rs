@@ -25,11 +25,15 @@ pub struct Meta {
     pub deleted: u64,
     /// Clip tiré d'une session : (date de fin de la session, début, fin dans la session), pour le ranger avec sa partie.
     pub from: Option<(u64, f64, f64)>,
+    /// Durée lue dans la vidéo elle-même (sinon estimée, à vérifier au démarrage).
+    pub probed: bool,
+    /// Sortie de « Supprimés récemment » (secondes Unix) : le ménage compte son âge à partir de là.
+    pub restored: u64,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0 }
     }
 }
 
@@ -52,6 +56,9 @@ pub struct Media {
     clipped: Vec<(f64, f64)>,
     from: Option<(u64, f64, f64)>,
     deleted: u64,
+    /// Âge pour le ménage : date de la vidéo ou, si elle est plus récente, de sa restauration.
+    #[serde(skip)]
+    since: u64,
 }
 
 #[derive(Deserialize, Clone)]
@@ -69,7 +76,16 @@ fn side(path: &Path, ext: &str) -> PathBuf {
 }
 
 pub fn write_meta(path: &Path, m: &Meta) {
-    let _ = std::fs::write(side(path, "json"), serde_json::to_vec(m).unwrap_or_default());
+    let _ = crate::config::write_atomic(&side(path, "json"), &serde_json::to_vec(m).unwrap_or_default());
+}
+
+/// Modifie la fiche d'une vidéo, une modification à la fois : sinon un favori posé pendant une autre écriture est perdu.
+pub fn edit_meta(path: &Path, f: impl FnOnce(&mut Meta)) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = LOCK.lock().unwrap();
+    let mut m = read_meta(path);
+    f(&mut m);
+    write_meta(path, &m);
 }
 
 pub fn read_meta(path: &Path) -> Meta {
@@ -182,18 +198,24 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     if mode == "discord" {
         let _ = std::fs::remove_file(&out); // copie jetable : on remplace la précédente
     }
+    // Le fichier est créé tout de suite : deux exports lancés ensemble ne peuvent pas prendre le même nom.
     for i in 2.. {
-        if !out.exists() {
-            break;
+        match std::fs::File::create_new(&out) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => out = dir.join(format!("{name} ({i}).{ext}")),
+            Err(e) => return Err(e.to_string()),
+            Ok(_) => break,
         }
-        out = dir.join(format!("{name} ({i}).{ext}"));
     }
-    let list = std::env::temp_dir().join(format!("clippy-{}-{}.txt", std::process::id(), crate::win::local_stamp().replace(' ', "_")));
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let list = std::env::temp_dir().join(format!("clippy-{}-{}.txt", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let text: String = parts
         .iter()
         .map(|(f, s, e)| format!("file '{}'\ninpoint {s:.3}\noutpoint {e:.3}\n", f.display().to_string().replace('\'', "'\\''")))
         .collect();
-    std::fs::write(&list, text).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::write(&list, text) {
+        let _ = std::fs::remove_file(&out);
+        return Err(e.to_string());
+    }
     let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x & !1, k.y & !1));
     let mut res = run_progress(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 1.0), progress);
     if mode == "discord" && res.is_ok() {
@@ -210,7 +232,8 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     res?;
     if !matches!(mode, "gif" | "discord") {
         let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
-        write_meta(&out, &Meta { duration, game: game.to_string(), tracks, ..Default::default() });
+        let real = probe_duration(cfg, &out);
+        write_meta(&out, &Meta { duration: real.unwrap_or(duration), probed: real.is_some(), game: game.to_string(), tracks, ..Default::default() });
         make_thumb(cfg, &out, duration);
     }
     if matches!(mode, "discord" | "gif") {
@@ -361,9 +384,14 @@ pub fn snapshot(cfg: &Config, src: &Path, t: f64, crop: Option<Crop>) -> Result<
     Ok(out)
 }
 
+/// ffprobe est livré à côté de ffmpeg. Seul le nom du fichier change : le dossier s'appelle souvent « ffmpeg-… » lui aussi.
+fn ffprobe_path(ffmpeg: &str) -> PathBuf {
+    let p = Path::new(ffmpeg);
+    p.with_file_name(p.file_name().unwrap_or_default().to_string_lossy().replace("ffmpeg", "ffprobe"))
+}
+
 fn ffprobe(cfg: &Config) -> Command {
-    // ffprobe est livré à côté de ffmpeg.
-    let mut c = Command::new(cfg.ffmpeg.replace("ffmpeg", "ffprobe"));
+    let mut c = Command::new(ffprobe_path(&cfg.ffmpeg));
     c.stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(NO_WINDOW);
     c
 }
@@ -388,7 +416,9 @@ pub fn repair(cfg: &Config, path: &Path) {
         // Pistes séparées écrites pendant la partie : coupées net elles aussi, refaites depuis la vidéo réparée.
         (0..8).for_each(|i| drop(std::fs::remove_file(side(path, &format!("a{i}.webm")))));
         let mut m = read_meta(path);
-        m.duration = probe_duration(cfg, path).unwrap_or(m.duration);
+        let real = probe_duration(cfg, path);
+        m.duration = real.unwrap_or(m.duration);
+        m.probed = real.is_some();
         if m.tracks.is_empty() {
             match audio_track_count(cfg, path) {
                 n if n == crate::audio::TRACKS.len() => m.tracks = crate::audio::TRACKS.map(String::from).to_vec(),
@@ -423,6 +453,22 @@ pub fn repair_all(cfg: &Config) -> usize {
         repair(cfg, &m.path);
     }
     todo.len()
+}
+
+/// Durées jamais lues dans la vidéo (estimées par les anciennes versions, ou ffprobe absent) : relues une fois pour toutes.
+pub fn fix_durations(cfg: &Config) -> usize {
+    let mut n = 0;
+    for m in list_dir(&cfg.sessions_dir(), None).into_iter().chain(list_dir(&cfg.clips_dir(), None)) {
+        let meta = read_meta(&m.path);
+        if meta.probed || !meta.complete {
+            continue;
+        }
+        if let Some(d) = probe_duration(cfg, &m.path) {
+            edit_meta(&m.path, |m| (m.duration, m.probed) = (d, true));
+            n += 1;
+        }
+    }
+    n
 }
 
 /// Niveau (0-255 = -60…0 dB) d'une moyenne des carrés d'échantillons entre -1 et 1.
@@ -550,9 +596,7 @@ pub fn extract_tracks(cfg: &Config, path: &Path) -> Vec<(String, Option<PathBuf>
 }
 
 pub fn set_favorite(path: &Path, on: bool) {
-    let mut m = read_meta(path);
-    m.favorite = on;
-    write_meta(path, &m);
+    edit_meta(path, |m| m.favorite = on);
 }
 
 /// Nombre de repères hors de tout passage clippé (une seconde de marge de chaque côté).
@@ -561,15 +605,11 @@ fn unclipped(markers: &[f64], clipped: &[(f64, f64)]) -> usize {
 }
 
 pub fn set_from(path: &Path, from: (u64, f64, f64)) {
-    let mut m = read_meta(path);
-    m.from = Some(from);
-    write_meta(path, &m);
+    edit_meta(path, |m| m.from = Some(from));
 }
 
 pub fn add_clipped(path: &Path, ranges: &[(f64, f64)]) {
-    let mut m = read_meta(path);
-    m.clipped.extend_from_slice(ranges);
-    write_meta(path, &m);
+    edit_meta(path, |m| m.clipped.extend_from_slice(ranges));
 }
 
 fn clean_times(mut v: Vec<f64>) -> Vec<f64> {
@@ -579,9 +619,7 @@ fn clean_times(mut v: Vec<f64>) -> Vec<f64> {
 }
 
 pub fn set_markers(path: &Path, markers: Vec<f64>) {
-    let mut m = read_meta(path);
-    m.markers = clean_times(markers);
-    write_meta(path, &m);
+    edit_meta(path, |m| m.markers = clean_times(markers));
 }
 
 /// Forme d'onde de la piste « Tout » : 0-255 = -60…0 dB par dixième de seconde.
@@ -615,10 +653,12 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
             let md = e.metadata().ok()?;
             let meta = read_meta(&path);
             let thumb = Some(side(&path, "jpg")).filter(|t| t.exists());
+            let modified = md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
             Some(Media {
                 name: path.file_stem()?.to_string_lossy().into(),
                 size: md.len(),
-                modified: md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs(),
+                modified,
+                since: modified.max(meta.restored),
                 duration: meta.duration,
                 thumb,
                 unclipped: unclipped(&meta.markers, &meta.clipped),
@@ -680,9 +720,7 @@ fn move_to(path: &Path, dir: &Path) -> Result<PathBuf, String> {
 pub fn trash(cfg: &Config, path: &Path) -> Result<PathBuf, String> {
     let kind = if path.starts_with(cfg.sessions_dir()) { "Sessions" } else { "Clips" };
     let to = move_to(path, &cfg.trash_dir().join(kind))?;
-    let mut m = read_meta(&to);
-    m.deleted = now();
-    write_meta(&to, &m);
+    edit_meta(&to, |m| m.deleted = now());
     Ok(to)
 }
 
@@ -709,9 +747,7 @@ pub fn replace_clip(cfg: &Config, orig: &Path, new: &Path, start: f64, end: f64)
 pub fn restore(cfg: &Config, path: &Path) -> Result<PathBuf, String> {
     let dir = if path.parent() == Some(cfg.trash_dir().join("Sessions").as_path()) { cfg.sessions_dir() } else { cfg.clips_dir() };
     let to = move_to(path, &dir)?;
-    let mut m = read_meta(&to);
-    m.deleted = 0;
-    write_meta(&to, &m);
+    edit_meta(&to, |m| (m.deleted, m.restored) = (0, now()));
     Ok(to)
 }
 
@@ -722,13 +758,13 @@ fn expired(modified: u64, now: u64, days: u32) -> bool {
 
 /// Nettoyage automatique (démarrage, fin de session) : sessions puis clips trop vieux, puis quota.
 /// Les favoris et l'enregistrement en cours ne sont jamais touchés. Renvoie le nombre de fichiers supprimés.
-pub fn cleanup(cfg: &Config, keep: Option<&Path>) -> usize {
+pub fn cleanup(cfg: &Config, keep: &[PathBuf]) -> usize {
     let now = now();
     let mut n = 0;
     // Sessions : effacement définitif (comme le quota). Clips : « Supprimés récemment », on peut encore les récupérer.
     for (dir, days, to_trash) in [(cfg.sessions_dir(), cfg.session_max_days, false), (cfg.clips_dir(), cfg.clip_max_days, true)] {
-        for m in list_dir(&dir, keep) {
-            if !m.favorite && !m.recording && keep != Some(m.path.as_path()) && expired(m.modified, now, days) {
+        for m in list_dir(&dir, None) {
+            if !m.favorite && !keep.contains(&m.path) && expired(m.since, now, days) {
                 if to_trash {
                     let _ = trash(cfg, &m.path);
                 } else {
@@ -750,8 +786,9 @@ pub fn cleanup(cfg: &Config, keep: Option<&Path>) -> usize {
 
 /// Au-delà de la limite, efface d'abord les sessions de « Supprimés récemment » (les plus anciennement supprimées),
 /// puis les sessions les plus anciennes (hors favoris). Les clips ne sont jamais touchés.
-fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
-    let mut sessions = list_dir(&cfg.sessions_dir(), keep);
+fn enforce_quota(cfg: &Config, keep: &[PathBuf]) -> usize {
+    let mut sessions = list_dir(&cfg.sessions_dir(), None);
+    sessions.sort_by(|a, b| b.since.cmp(&a.since)); // pop() = la plus ancienne
     let mut trashed = list_dir(&cfg.trash_dir().join("Sessions"), None);
     trashed.sort_by(|a, b| b.deleted.cmp(&a.deleted)); // pop() = la plus anciennement supprimée
     let limit = (cfg.max_storage_gb * 1e9) as u64;
@@ -759,7 +796,7 @@ fn enforce_quota(cfg: &Config, keep: Option<&Path>) -> usize {
     let mut n = 0;
     while total > limit {
         let Some(old) = trashed.pop().or_else(|| sessions.pop()) else { break };
-        if old.recording || (old.favorite && old.deleted == 0) || keep == Some(old.path.as_path()) {
+        if (old.favorite && old.deleted == 0) || keep.contains(&old.path) {
             continue;
         }
         total -= old.size;
@@ -831,6 +868,57 @@ mod tests {
         println!("{:?}", t.elapsed());
     }
 
+    #[test]
+    fn ffprobe_next_to_ffmpeg() {
+        assert_eq!(ffprobe_path(r"C:\ffmpeg-9.1\bin\ffmpeg.exe"), Path::new(r"C:\ffmpeg-9.1\bin\ffprobe.exe"));
+        assert_eq!(ffprobe_path("ffmpeg"), Path::new("ffprobe"));
+    }
+
+    /// Une vieille session restaurée survit au ménage ; une fiche modifiée garde le reste.
+    #[test]
+    fn restored_session_is_kept() {
+        let root = std::env::temp_dir().join(format!("clippy-restore-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), session_max_days: 14, ..Default::default() };
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(20 * 86_400);
+        let [a, b] = ["a.webm", "b.webm"].map(|n| {
+            let p = cfg.sessions_dir().join(n);
+            std::fs::write(&p, b"x").unwrap();
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+            p
+        });
+        set_markers(&a, vec![3.0]);
+        let a = restore(&cfg, &trash(&cfg, &a).unwrap()).unwrap();
+        cleanup(&cfg, &[]);
+        assert!(a.exists() && !b.exists());
+        assert_eq!(read_meta(&a).markers, vec![3.0]);
+        assert!(!std::fs::read_dir(cfg.sessions_dir().join(".clippy")).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "tmp")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Deux exports lancés ensemble, et la durée d'une session coupée net : `cargo test exports_together -- --ignored` (demande ffmpeg).
+    #[test]
+    #[ignore]
+    fn exports_together() {
+        let root = std::env::temp_dir().join(format!("clippy-pair-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ffmpeg: Config::load().ffmpeg, ..Default::default() };
+        let src = cfg.sessions_dir().join("s.webm");
+        let mut c = ffmpeg(&cfg);
+        c.args(["-f", "lavfi", "-i", "testsrc=s=320x180:d=40", "-c:v", "libvpx", "-g", "15"]).arg(&src);
+        run(c).unwrap();
+        write_meta(&src, &Meta { complete: false, game: "j".into(), ..Default::default() });
+        repair_all(&cfg);
+        assert!((read_meta(&src).duration - 40.0).abs() < 0.5);
+        for _ in 0..8 {
+            let one = |a, b| export(&cfg, &[(src.clone(), a, b)], None, "copy", "clip", None, "j", &|_| true).unwrap();
+            let (a, b) = std::thread::scope(|s| {
+                let (a, b) = (s.spawn(|| one(0.0, 5.0)), s.spawn(|| one(20.0, 32.0)));
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            assert!(a != b && read_meta(&a).duration < 8.0 && read_meta(&b).duration > 11.0);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     use super::{expired, level, unclipped};
 
     #[test]
@@ -875,7 +963,7 @@ fn trash_roundtrip() {
     let mut m = read_meta(&t);
     m.deleted = now() - 31 * 86_400;
     write_meta(&t, &m);
-    cleanup(&cfg, None);
+    cleanup(&cfg, &[]);
     assert!(!t.exists() && list_trash(&cfg).is_empty() && clip.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

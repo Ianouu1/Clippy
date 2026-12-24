@@ -72,8 +72,10 @@ fn clickable(app: &AppHandle, h: HWND, on: bool) {
 }
 
 /// Affiche `title` / `sub` en haut à droite de l'écran `mon`. `kind` : rec, end, mk ou clip (pastille).
+/// À part : lire la fenêtre attend le fil principal, qui attend parfois le verrou de `rec` tenu par l'appelant.
 pub fn show(app: &AppHandle, mon: RECT, kind: &str, title: &str, sub: &str) {
-    display(app, mon, kind, title, sub, "");
+    let (app, mon, kind, title, sub) = (app.clone(), mon, kind.to_string(), title.to_string(), sub.to_string());
+    std::thread::spawn(move || display(&app, mon, &kind, &title, &sub, ""));
 }
 
 /// Clip instantané écrit : bandeau cliquable avec Ouvrir, Copier pour Discord, Supprimer.

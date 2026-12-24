@@ -318,6 +318,12 @@ fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
     Ok(cfg)
 }
 
+/// Raccourcis que Windows a refusés, pour les signaler dans les Réglages.
+#[tauri::command]
+fn taken_keys(sh: Sh) -> Vec<String> {
+    sh.taken_keys.lock().unwrap().clone()
+}
+
 #[tauri::command]
 async fn list_mics() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(audio::list_mics).await.map_err(|e| e.to_string())
@@ -373,6 +379,9 @@ fn repo() -> PathBuf {
 fn start_update(app: &AppHandle, auto: bool) -> Result<(), String> {
     if app.state::<Arc<Shared>>().recording_path().is_some() {
         return Err("Arrête l'enregistrement avant de mettre à jour".into());
+    }
+    if app.state::<Arc<Shared>>().finishing.load(Ordering::SeqCst) > 0 {
+        return Err("La dernière session se termine : réessaie dans un instant".into());
     }
     let script = repo().join("outils/maj.ps1");
     if !script.exists() {
@@ -438,7 +447,7 @@ fn auto_update(app: AppHandle) {
         wait = 120;
         let sh = app.state::<Arc<Shared>>();
         let open = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
-        if sh.recording_path().is_some() || sh.paused() || open {
+        if sh.recording_path().is_some() || sh.finishing.load(Ordering::SeqCst) > 0 || sh.paused() || open {
             continue;
         }
         let Some(key) = outdated() else { continue };
@@ -451,12 +460,24 @@ fn auto_update(app: AppHandle) {
     }
 }
 
+/// À part du fil principal : finaliser une session prend du temps, et l'interface attendrait.
 fn quit(app: &AppHandle) {
-    let sh = app.state::<Arc<Shared>>().inner().clone();
-    if let Some(rec) = sh.rec.lock().unwrap().take() {
-        recorder::finish(app, &sh, rec);
-    }
-    app.exit(0);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let sh = app.state::<Arc<Shared>>().inner().clone();
+        let rec = sh.rec.lock().unwrap().take();
+        if let Some(rec) = rec {
+            recorder::finish(&app, &sh, rec);
+        }
+        // Sessions précédentes encore en cours de finition (réparation, clips à couper).
+        for _ in 0..90 {
+            if sh.finishing.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        app.exit(0);
+    });
 }
 
 fn main() {
@@ -482,7 +503,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, taken_keys, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -496,7 +517,11 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id().as_ref() {
                     "open" => open_window(app),
-                    "rec" => drop(recorder::toggle(app, &app.state::<Arc<Shared>>())),
+                    // À part : démarrer prend jusqu'à quelques secondes, et l'interface attendrait.
+                    "rec" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || drop(recorder::toggle(&app, &app.state::<Arc<Shared>>())));
+                    }
                     "quit" => quit(app),
                     _ => {}
                 })

@@ -1434,6 +1434,15 @@ function readForm() {
   return c;
 }
 
+// Raccourci refusé par Windows : signalé sur son champ.
+const showTaken = keys => {
+  for (const i of F.querySelectorAll('.hk')) {
+    const bad = !!i.value && (keys || []).includes(i.value);
+    i.classList.toggle('bad', bad);
+    i.setAttribute('aria-invalid', bad);
+    i.title = bad ? 'Déjà pris par un autre logiciel ou une autre action' : '';
+  }
+};
 async function openSettings() {
   const [cfg, mics] = await Promise.all([call('get_config'), call('list_mics')]);
   if (cfg) S.cfg = cfg;
@@ -1444,6 +1453,7 @@ async function openSettings() {
     + list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
   fillForm(S.cfg);
   showClipMode();
+  showTaken(await call('taken_keys'));
 }
 
 const showClipMode = () => {
@@ -1507,6 +1517,10 @@ showSec('s-rec');
   await loadMedia();
   listen('media-changed', loadMediaSoon);
   listen('status', e => applyStatus(e.payload));
+  listen('taken-keys', e => {
+    showTaken(e.payload);
+    if (e.payload.length) toast(`Raccourci déjà pris : ${e.payload.join(', ')}`, true);
+  });
   listen('export-progress', e => { if (E.exp != null) drawExp(e.payload); });
   // « Ouvrir » sur le bandeau « Clip prêt » : le clip s'ouvre dans l'éditeur.
   const openAsked = async () => {

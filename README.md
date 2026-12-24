@@ -24,21 +24,25 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   ce qui ne ralentit presque pas le jeu. Sous Windows 10, il filme une copie placée hors de l'écran, pour que le cadre
   jaune de Windows ne se voie pas. Si cette capture échoue, il filme l'écran en pleine résolution.
 - **Changement d'écran** : si la fenêtre du jeu passe sur un autre écran (ex. écran → télé), la capture bascule
-  dessus en ~4 s (nouvelle session à la suite, sans trou).
+  dessus en ~4 s (nouvelle session à la suite, sans trou). Pareil quand un jeu filmé par sa fenêtre en change
+  (écran de lancement, puis jeu).
 - **Écran en HDR** : enregistré en SDR avec ffmpeg 9.1. Un ffmpeg trop ancien (6.0) en est incapable : Clippy le dit
   une fois à l'écran, réessaie en silence et démarre dès que l'écran est capturable.
 - L'enregistrement s'arrête quand le process du jeu se ferme (Alt+F4 compris). Arrêter à la main met le jeu
   en pause : le bouton devient « Reprendre ».
 - **Pistes audio séparées** (WASAPI, Opus) : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro,
   plus une piste par appli qui se met à jouer du son (Chrome, Spotify…, 4 au plus). À l'export, on garde
-  celles qu'on veut et on règle le volume de chacune.
+  celles qu'on veut et on règle le volume de chacune. Un changement de sortie ou de micro en pleine partie (casque → télé)
+  est suivi en ~1 s, et Discord relancé retrouve sa piste. Micro choisi absent : le bandeau de début le dit et le
+  micro par défaut est enregistré.
 - **Bandeau en jeu** (5 s, en haut à droite, invisible dans la vidéo) au début et à la fin d'un enregistrement,
   d'un clip ou d'un repère. Sons de confirmation désactivables. Quand un clip instantané est écrit, le bandeau
   « Clip prêt » reste 8 s avec **Ouvrir** (dans l'éditeur), **Copier pour Discord** et **Supprimer** (vers Supprimés
   récemment) ; pendant ces 8 s il prend les clics de la souris à son emplacement.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,
   les sessions interrompues (crash, PC éteint) sont réparées ; si ffmpeg meurt en pleine partie, une nouvelle
-  session repart toute seule.
+  session repart toute seule en quelques secondes. Fiches et réglages sont écrits d'un bloc : une coupure de courant ne
+  les abîme pas.
 
 ## Raccourcis (modifiables ou désactivables)
 
@@ -47,6 +51,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   (1er appui = début avec 10 s ajoutées avant, 2e = fin, ou deux touches séparées ; un clip jamais fermé
   l'est en fin de partie). Le clip est prêt quelques secondes après, découpé dans un tampon de segments de 4 s.
 - **Alt+F9** : démarre / arrête un enregistrement.
+- Raccourci déjà pris par un autre logiciel : signalé par le bandeau et entouré de rouge dans les Réglages.
 
 ## Interface
 
@@ -65,7 +70,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   (dossier `Supprimés`, pas la corbeille Windows), avec Restaurer et Supprimer définitivement (confirmé).
 - **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (d'abord les sessions de Supprimés récemment,
   puis les plus vieilles) ; clips envoyés dans Supprimés récemment après N jours (désactivé par défaut).
-  Les favoris ne sont jamais touchés.
+  Les favoris ne sont jamais touchés. Une vidéo restaurée repart pour la durée complète.
 - Réglages en cinq onglets (Enregistrement, Clips et raccourcis, Jeux, Stockage, Système), enregistrés à chaque changement. Qualité : Max, Haute, Équilibrée ou Légère (22, 28, 34, 40 pour l'encodeur). Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
   zone de notification.
 - **Icône** blanche en veille, rouge pendant l'enregistrement (zone de notification, barre des tâches et logo de la fenêtre).
