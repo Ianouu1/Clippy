@@ -1,0 +1,37 @@
+:root { --bg:#161719; --panel:#1d1e21; --raise:#26282c; --line:#2b2d31; --line2:#3a3c41; --text:#ecebe8; --muted:#a8a6a2; --rec:#e5484d; --mk:#f0b429; --mono:"Cascadia Mono",Consolas,monospace; color-scheme:dark; }
+* { box-sizing:border-box; margin:0; }
+body { background:var(--bg); color:var(--text); font:14px/1.4 "Segoe UI Variable Text","Segoe UI",sans-serif; font-variant-numeric:tabular-nums; height:100vh; overflow:hidden; }
+i { font-family:"Segoe Fluent Icons","Segoe MDL2 Assets"; font-style:normal; font-size:15px; line-height:1; }
+button { font:inherit; color:inherit; background:var(--raise); border:1px solid var(--line2); border-radius:5px; padding:7px 14px; cursor:pointer; white-space:nowrap; }
+button:hover { background:#2f3236; } button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+button.nu { background:none; border-color:transparent; color:var(--muted); padding:7px 9px; } button.nu:hover { color:var(--text); background:var(--raise); }
+button.fort { background:var(--text); color:#111; border-color:var(--text); font-weight:600; }
+.m { color:var(--muted); } .g { flex:1; } .star { color:var(--mk); } .mono { font-family:var(--mono); font-size:12px; }
+/* En-tête : les pages sont le titre */
+header { height:68px; display:flex; align-items:stretch; gap:30px; padding:0 24px; border-bottom:1px solid var(--line); }
+header img { width:26px; align-self:center; }
+.tab { border:0; border-radius:0; background:none; padding:0; display:flex; align-items:center; gap:9px; color:var(--muted); font:600 21px "Segoe UI Variable Display","Segoe UI",sans-serif; position:relative; }
+.tab:hover { background:none; color:var(--text); } .tab.on { color:var(--text); } .tab.on::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:3px; background:var(--text); }
+.tab small { font:400 14px "Segoe UI Variable Text","Segoe UI"; color:var(--muted); }
+.etat { display:flex; align-items:center; gap:12px; color:var(--muted); } .pt { width:9px; height:9px; border-radius:50%; background:#5a5c60; } .pt.r { background:var(--rec); }
+/* Outils */
+.outils { display:flex; align-items:center; gap:8px; padding:14px 24px 0; }
+.filtre { background:none; border-color:transparent; color:var(--muted); padding:6px 11px; } .filtre i { vertical-align:-1px; } .filtre.on { color:var(--text); background:var(--raise); }
+.cherche { width:250px; display:flex; align-items:center; gap:9px; border:1px solid var(--line2); background:var(--panel); border-radius:5px; padding:7px 11px; color:var(--muted); }
+.disque { display:flex; align-items:center; gap:10px; color:var(--muted); } .disque span { width:120px; height:5px; border-radius:3px; background:var(--raise); overflow:hidden; } .disque b { display:block; height:100%; width:55%; background:var(--muted); }
+/* Bande : vraies images de la partie, clips allumés */
+.bande { position:relative; height:var(--h,48px); border-radius:4px; background:#0c0d0e; }
+.bande .c { position:absolute; inset:0; border-radius:4px; overflow:hidden; } .bande .c span { position:absolute; top:0; height:100%; background-size:auto 100%; }
+.bande .c.nuit { filter:brightness(.55) saturate(.8); } .bande.claire .c.nuit { filter:none; }
+.bande .cl { position:absolute; top:-2px; bottom:-2px; min-width:8px; border:2px solid var(--text); border-radius:4px; }
+.bande .cl b { position:absolute; left:50%; top:-9px; transform:translateX(-50%); min-width:17px; text-align:center; font:700 11px/16px var(--mono); padding:0 4px; border-radius:3px; background:var(--text); color:#111; }
+.bande .rp { position:absolute; top:0; bottom:0; width:2px; background:var(--mk); }
+.bande .tete { position:absolute; top:-6px; bottom:-34px; width:2px; background:var(--rec); z-index:2; }
+.bande .bulle { position:absolute; bottom:calc(100% + 6px); transform:translateX(-50%); background:#000; padding:3px; border-radius:5px; z-index:3; font:600 12px var(--mono); text-align:center; } .bulle img { display:block; width:190px; border-radius:3px; margin-bottom:3px; }
+canvas { display:block; width:100%; }
+/* Cartes */
+.carte { cursor:pointer; min-width:0; } .im { position:relative; aspect-ratio:16/9; border-radius:5px; overflow:hidden; background:#000; } .im img { width:100%; height:100%; object-fit:cover; display:block; }
+.im em { position:absolute; right:7px; bottom:7px; background:#000c; border-radius:3px; padding:1px 6px; font:600 12px var(--mono); } .im .n { position:absolute; left:7px; top:7px; font:700 12px/19px var(--mono); min-width:20px; text-align:center; background:var(--text); color:#111; border-radius:3px; }
+.im .s { position:absolute; right:7px; top:7px; color:var(--mk); background:#000c; border-radius:3px; padding:4px; font-size:13px; }
+.nom { font-weight:600; font-size:15px; margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+h2 { font:600 17px "Segoe UI Variable Display","Segoe UI",sans-serif; } .tete-p { display:flex; align-items:baseline; gap:12px; margin-bottom:15px; }
