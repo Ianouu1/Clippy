@@ -915,6 +915,40 @@ mod tests {
         assert!(px.iter().skip(1).all(|p| p.1 > 200 && p.0 < 60 && p.2 < 60), "la fenêtre a été perdue");
     }
 
+    /// Pause de l'éditeur : `cargo test covered -- --ignored` (ouvre deux petites fenêtres quelques secondes).
+    #[test]
+    #[ignore]
+    fn covered() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, ShowWindow, SWP_NOZORDER, SW_MINIMIZE};
+        let form = |title: &str| {
+            let ps = format!("Add-Type -A System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text='{title}'; $f.StartPosition='Manual'; $f.Left=100; $f.Top=100; $f.Width=600; $f.Height=400; $f.ShowDialog()");
+            let child = Command::new("powershell").args(["-NoProfile", "-Command", &ps]).creation_flags(NO_WINDOW).spawn().unwrap();
+            let t = Instant::now();
+            loop {
+                if let Some(w) = win::windows().into_iter().find(|w| w.title == title) {
+                    break (child, w.hwnd);
+                }
+                assert!(t.elapsed() < Duration::from_secs(10), "fenêtre de test absente");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let (mut a, player) = form("clippy-lecteur");
+        let (mut b, other) = form("clippy-autre");
+        let mut seen = vec![];
+        for x in [100, 720] {
+            unsafe { SetWindowPos(HWND(other as *mut _), None, x, 100, 600, 400, SWP_NOZORDER).unwrap() };
+            win::bring_front(other);
+            seen.push(win::covered(player));
+        }
+        unsafe {
+            let _ = ShowWindow(HWND(player as *mut _), SW_MINIMIZE);
+        }
+        seen.push(win::covered(player));
+        let _ = (a.kill(), b.kill());
+        assert_eq!(seen, [true, false, true], "devant, à côté, réduite");
+    }
+
     /// Dépend de l'écran branché : `cargo test screen_probe -- --ignored --nocapture`.
     #[test]
     #[ignore]

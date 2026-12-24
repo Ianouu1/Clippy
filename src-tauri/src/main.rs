@@ -54,6 +54,12 @@ fn status(sh: Sh) -> Status {
     sh.status()
 }
 
+/// La fenêtre de Clippy est-elle cachée ? (l'éditeur se met alors en pause)
+#[tauri::command(async)]
+fn covered(app: AppHandle) -> bool {
+    app.get_webview_window("main").and_then(|w| w.hwnd().ok()).is_some_and(|h| win::covered(h.0 as isize))
+}
+
 #[tauri::command(async)]
 fn list_sources() -> (Vec<win::Screen>, Vec<win::Window>) {
     (win::screens(), win::windows())
@@ -476,7 +482,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

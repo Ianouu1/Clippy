@@ -352,6 +352,27 @@ pub fn frame_bounds(hwnd: isize) -> Option<RECT> {
     Some(r)
 }
 
+/// Fenêtre réduite, ou recouverte même en partie par la fenêtre active. Seule la fenêtre active compte : les
+/// incrustations invisibles (NVIDIA, Discord) couvrent tout l'écran en permanence.
+pub fn covered(hwnd: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+    if unsafe { IsIconic(HWND(hwnd as *mut _)).as_bool() } {
+        return true;
+    }
+    let front = unsafe { GetForegroundWindow() };
+    let mut class = [0u16; 64];
+    let n = unsafe { GetClassNameW(front, &mut class) } as usize;
+    // Sélecteur Alt+Tab, menu Démarrer, recherche : de passage, la vraie fenêtre vient après.
+    if matches!(String::from_utf16_lossy(&class[..n]).as_str(), "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging" | "Windows.UI.Core.CoreWindow") {
+        return false;
+    }
+    // `describe` écarte Clippy lui-même, le bureau et la barre des tâches.
+    let Some(f) = describe(front) else { return false };
+    let (Some(a), Some(b)) = (frame_bounds(hwnd), frame_bounds(f.hwnd)) else { return false };
+    // 40 px : deux fenêtres côte à côte peuvent se toucher.
+    a.right.min(b.right) - a.left.max(b.left) > 40 && a.bottom.min(b.bottom) - a.top.max(b.top) > 40
+}
+
 pub fn window_exists(hwnd: isize) -> bool {
     unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(hwnd as *mut _))).as_bool() }
 }

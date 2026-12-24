@@ -25,6 +25,8 @@ pub fn base_labels() -> Vec<String> {
 }
 
 type Buf = Arc<Mutex<VecDeque<f32>>>;
+/// (piste, file) : une file par capture. Deux process d'une même appli partagent la piste, mélangés et jamais mis bout à bout.
+type Bufs = Arc<Mutex<Vec<(usize, Buf)>>>;
 
 enum Source {
     System,
@@ -108,7 +110,7 @@ impl Audio {
     /// `t0` est fixé quand ffmpeg commence à lire le son, c.-à-d. au début de la vidéo : sert aux marqueurs.
     pub fn start(out: ChildStdin, game_pid: Option<u32>, discord_pid: Option<u32>, mic: &str, t0: Arc<OnceLock<Instant>>) -> Audio {
         let stop = Arc::new(AtomicBool::new(false));
-        let bufs: Vec<Buf> = (0..SLOTS).map(|_| Buf::default()).collect();
+        let bufs = Bufs::default();
         let labels = Arc::new(Mutex::new(base_labels()));
         let mut threads = vec![];
         let sources = [
@@ -119,12 +121,13 @@ impl Audio {
         ];
         for (i, src) in sources.into_iter().enumerate() {
             if let Some(src) = src {
-                let (b, s) = (bufs[i].clone(), stop.clone());
+                let (b, s) = (Buf::default(), stop.clone());
+                bufs.lock().unwrap().push((i, b.clone()));
                 threads.push(std::thread::spawn(move || capture(src, b, s)));
             }
         }
         let skip: Vec<u32> = [game_pid, discord_pid, Some(std::process::id())].into_iter().flatten().collect();
-        let (b, s, l) = (bufs[TRACKS.len()..].to_vec(), stop.clone(), labels.clone());
+        let (b, s, l) = (bufs.clone(), stop.clone(), labels.clone());
         threads.push(std::thread::spawn(move || watch_apps(b, l, skip, s)));
         let (s, lv) = (stop.clone(), Levels::default());
         let l = lv.clone();
@@ -139,12 +142,23 @@ impl Audio {
 }
 
 /// Toutes les 2 s : chaque appli qui joue du son (hors jeu, Discord, Clippy) reçoit sa piste et sa capture.
-fn watch_apps(bufs: Vec<Buf>, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, stop: Arc<AtomicBool>) {
+fn watch_apps(bufs: Bufs, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, stop: Arc<AtomicBool>) {
     let _ = initialize_mta();
     let skip_exe: Vec<String> = skip.iter().filter_map(|&p| crate::win::exe_name(p)).map(|e| e.to_lowercase()).collect();
     let mut seen: Vec<u32> = vec![];
     let mut threads = vec![];
+    let mut live: Vec<(u32, usize, Buf, Arc<AtomicBool>)> = vec![];
     while !stop.load(Ordering::Relaxed) {
+        // Process fermé : sa capture continuerait d'envoyer du silence.
+        live.retain(|(pid, _, buf, end)| {
+            let alive = crate::win::process_alive(*pid);
+            if !alive {
+                end.store(true, Ordering::Relaxed);
+                bufs.lock().unwrap().retain(|(_, b)| !Arc::ptr_eq(b, buf));
+                seen.retain(|p| p != pid);
+            }
+            alive
+        });
         for pid in playing_pids().unwrap_or_default() {
             if seen.contains(&pid) || skip.contains(&pid) {
                 continue;
@@ -169,7 +183,14 @@ fn watch_apps(bufs: Vec<Buf>, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, s
                 },
             };
             drop(l);
-            let (b, s) = (bufs[slot].clone(), stop.clone());
+            let slot = TRACKS.len() + slot;
+            // Une capture prend aussi les process enfants : ne pas les compter deux fois.
+            if live.iter().any(|(p, k, ..)| *k == slot && crate::win::descends_from(pid, *p)) {
+                continue;
+            }
+            let (b, s) = (Buf::default(), Arc::new(AtomicBool::new(false)));
+            bufs.lock().unwrap().push((slot, b.clone()));
+            live.push((pid, slot, b.clone(), s.clone()));
             threads.push(std::thread::spawn(move || capture(Source::App(pid), b, s)));
         }
         for _ in 0..10 {
@@ -179,6 +200,7 @@ fn watch_apps(bufs: Vec<Buf>, labels: Arc<Mutex<Vec<String>>>, skip: Vec<u32>, s
             std::thread::sleep(Duration::from_millis(200));
         }
     }
+    live.iter().for_each(|l| l.3.store(true, Ordering::Relaxed));
     threads.into_iter().for_each(|t| drop(t.join()));
 }
 
@@ -215,8 +237,19 @@ fn playing_pids() -> windows::core::Result<Vec<u32>> {
     }
 }
 
+/// Un échantillon stéréo de chaque piste : les files d'une même piste s'additionnent.
+fn mix(bufs: &mut [(usize, impl std::ops::DerefMut<Target = VecDeque<f32>>)], frame: &mut [f32]) {
+    frame.fill(0.0);
+    for (t, b) in bufs {
+        for c in 0..2 {
+            let x = &mut frame[*t * 2 + c];
+            *x = (*x + b.pop_front().unwrap_or(0.0)).clamp(-1.0, 1.0);
+        }
+    }
+}
+
 /// Écrit les pistes entrelacées à la cadence de l'horloge : comble les silences, rogne la dérive.
-fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<OnceLock<Instant>>, levels: Levels) {
+fn pump(mut out: ChildStdin, bufs: Bufs, stop: Arc<AtomicBool>, t0: Arc<OnceLock<Instant>>, levels: Levels) {
     let lag = RATE / 10; // on reste 100 ms derrière le direct pour laisser arriver les paquets
     // Premier bloc : l'écriture bloque tant que ffmpeg n'a pas fini d'ouvrir la capture vidéo.
     let prime = lag;
@@ -240,14 +273,12 @@ fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<Once
         if n == 0 {
             continue;
         }
-        let mut locked: Vec<_> = bufs.iter().map(|b| b.lock().unwrap()).collect();
+        let now: Vec<(usize, Buf)> = bufs.lock().unwrap().clone();
+        let mut locked: Vec<_> = now.iter().map(|(t, b)| (*t, b.lock().unwrap())).collect();
         bytes.clear();
         bytes.reserve(n * CHANNELS * 4);
         for _ in 0..n {
-            for (t, b) in locked.iter_mut().enumerate() {
-                frame[t * 2] = b.pop_front().unwrap_or(0.0);
-                frame[t * 2 + 1] = b.pop_front().unwrap_or(0.0);
-            }
+            mix(&mut locked, &mut frame);
             // Piste 0 = son du PC + micro.
             frame[0] = (frame[0] + frame[6]).clamp(-1.0, 1.0);
             frame[1] = (frame[1] + frame[7]).clamp(-1.0, 1.0);
@@ -267,7 +298,7 @@ fn pump(mut out: ChildStdin, bufs: Vec<Buf>, stop: Arc<AtomicBool>, t0: Arc<Once
             }
         }
         // Retard accumulé (horloge de la carte son plus rapide) : on garde au plus 100 ms d'avance.
-        for b in locked.iter_mut() {
+        for (_, b) in locked.iter_mut() {
             if b.len() > lag * 2 * 2 {
                 let excess = b.len() - lag * 2;
                 b.drain(..excess);
@@ -289,4 +320,54 @@ pub fn list_mics() -> Vec<String> {
         .and_then(|e| e.get_device_collection(Direction::Capture))
         .map(|c| c.into_iter().flatten().filter_map(|d| d.get_friendlyname().ok()).collect())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_app_is_mixed() {
+        let (mut a, mut b): (VecDeque<f32>, VecDeque<f32>) = ([0.1; 4].into(), [0.0, 0.0, 0.2, 0.2].into());
+        let mut frame = [9.0; 6];
+        let mut bufs = [(1, &mut a), (1, &mut b)];
+        mix(&mut bufs, &mut frame);
+        assert_eq!(frame, [0.0, 0.0, 0.1, 0.1, 0.0, 0.0]);
+        mix(&mut bufs, &mut frame);
+        assert!((frame[2] - 0.3).abs() < 1e-6 && a.is_empty() && b.is_empty());
+    }
+
+    /// Une appli fermée puis rouverte garde un son continu sur sa piste : `cargo test reopened_app -- --ignored --nocapture`
+    /// (joue deux sons très faibles, ~12 s).
+    #[test]
+    #[ignore]
+    fn reopened_app() {
+        use std::process::{Command, Stdio};
+        let dir = std::env::temp_dir().join("clippy-son");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (wav, raw) = (dir.join("la.wav"), dir.join("pistes.raw"));
+        let ff = crate::config::Config::load().ffmpeg;
+        assert!(Command::new(&ff).args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:r=48000:d=5,volume=0.05"]).arg(&wav).status().unwrap().success());
+        let mut enc = Command::new(&ff)
+            .args(["-v", "error", "-y", "-f", "f32le", "-ar", "48000", "-ac", &CHANNELS.to_string(), "-i", "pipe:0", "-c", "copy", "-f", "f32le"])
+            .arg(&raw)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let audio = Audio::start(enc.stdin.take().unwrap(), None, None, "", Arc::default());
+        let play = format!("(New-Object Media.SoundPlayer '{}').PlaySync()", wav.display());
+        for _ in 0..2 {
+            assert!(Command::new("powershell").args(["-NoProfile", "-Command", &play]).status().unwrap().success());
+        }
+        let slot = audio.labels.lock().unwrap().iter().position(|l| l == "Clippy").expect("piste absente");
+        audio.stop();
+        enc.wait().unwrap();
+        let x: Vec<f32> = std::fs::read(&raw).unwrap().chunks_exact(4 * CHANNELS).map(|f| f32::from_le_bytes(f[slot * 8..slot * 8 + 4].try_into().unwrap())).collect();
+        // Milieu de la 2e lecture : aucun bloc de 5 ms ne doit être muet.
+        let end = x.iter().rposition(|v| v.abs() > 1e-3).expect("piste muette");
+        let part = &x[end - RATE * 5 / 2..end - RATE / 2];
+        let mute = part.chunks(RATE / 200).filter(|c| c.iter().all(|v| v.abs() < 1e-4)).count();
+        println!("blocs muets : {mute} sur {}", part.len() / (RATE / 200));
+        assert_eq!(mute, 0);
+    }
 }

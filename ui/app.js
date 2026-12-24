@@ -839,6 +839,16 @@ const loop = () => {
   E.raf = requestAnimationFrame(loop);
 };
 const playIcons = () => document.querySelectorAll('#hud-play i, #cut-play i');
+/* Alt+Tab ou fenêtre réduite : pause, sauf si Clippy reste visible (autre écran, fenêtres côte à côte).
+   Vérifié tant que ça joue : une fenêtre peut venir devant plus tard. */
+let awayTimer = 0;
+V.addEventListener('play', () => {
+  clearInterval(awayTimer);
+  awayTimer = setInterval(async () => {
+    if (!document.hasFocus() && await invoke('covered').catch(() => false)) V.pause();
+  }, 300);
+});
+for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => clearInterval(awayTimer));
 const togglePlay = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
 /* Un seul saut vidéo à la fois : pendant un glissé, seul le dernier temps demandé compte. Un saut par mouvement de souris
    annulait le précédent, et aucune image n'arrivait avant le lâcher. pos() = là où on va, sinon là où on est. */
