@@ -496,57 +496,21 @@ pub enum Sound {
     Error,
 }
 
-/// Sons propres à Clippy, synthétisés au premier usage (plus de bip Windows) : (fréquence Hz, début ms, durée ms).
-fn notes(s: Sound) -> &'static [(f32, u32, u32)] {
+/// Fabriqués par `outils/sons/sons.py` ; changer de famille : remplacer `soufflet` par `lame` ou `gosier`.
+fn wav(s: Sound) -> &'static [u8] {
     match s {
-        Sound::Start => &[(659.3, 0, 110), (987.8, 80, 220)],  // mi → si, montant
-        Sound::Stop => &[(987.8, 0, 110), (659.3, 80, 220)],   // si → mi, descendant
-        Sound::Mark => &[(1318.5, 0, 140)],                    // « ding » bref et aigu
-        Sound::Error => &[(233.1, 0, 140), (233.1, 170, 160)], // deux notes graves
+        Sound::Start => include_bytes!("../../outils/sons/soufflet/debut.wav"),
+        Sound::Stop => include_bytes!("../../outils/sons/soufflet/fin.wav"),
+        Sound::Mark => include_bytes!("../../outils/sons/soufflet/repere.wav"),
+        Sound::Error => include_bytes!("../../outils/sons/soufflet/erreur.wav"),
     }
-}
-
-/// WAV 16 bits mono 44,1 kHz : sinus + octave, attaque 4 ms, décroissance douce.
-fn synth(notes: &[(f32, u32, u32)]) -> Vec<u8> {
-    const RATE: u32 = 44_100;
-    let end = notes.iter().map(|n| n.1 + n.2).max().unwrap_or(0);
-    let mut pcm = vec![0f32; (RATE * end / 1000) as usize];
-    for &(f, at, dur) in notes {
-        let (a, len) = ((RATE * at / 1000) as usize, (RATE * dur / 1000) as usize);
-        for i in 0..len.min(pcm.len() - a) {
-            let t = i as f32 / RATE as f32;
-            let env = (t / 0.004).min(1.0) * (-t * 9.0).exp() * (1.0 - i as f32 / len as f32);
-            let w = std::f32::consts::TAU * f * t;
-            pcm[a + i] += env * (w.sin() + 0.25 * (2.0 * w).sin()) * 0.3;
-        }
-    }
-    let data = pcm.len() as u32 * 2;
-    let mut b = Vec::with_capacity(44 + data as usize);
-    b.extend(b"RIFF");
-    b.extend((36 + data).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes()); // PCM
-    b.extend(1u16.to_le_bytes()); // mono
-    b.extend(RATE.to_le_bytes());
-    b.extend((RATE * 2).to_le_bytes());
-    b.extend(2u16.to_le_bytes());
-    b.extend(16u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend(data.to_le_bytes());
-    for x in pcm {
-        b.extend(((x.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
-    }
-    b
 }
 
 pub fn play(s: Sound) {
     use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-    static WAVS: std::sync::OnceLock<[Vec<u8>; 4]> = std::sync::OnceLock::new();
-    let w = WAVS.get_or_init(|| [Sound::Start, Sound::Stop, Sound::Mark, Sound::Error].map(|s| synth(notes(s))));
-    // Lecture asynchrone depuis la mémoire : le tampon est statique, il survit à la lecture.
+    // Lecture asynchrone depuis la mémoire : les octets font partie de l'exe, ils survivent à la lecture.
     unsafe {
-        let _ = PlaySoundW(windows::core::PCWSTR(w[s as usize].as_ptr().cast()), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        let _ = PlaySoundW(windows::core::PCWSTR(wav(s).as_ptr().cast()), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
 }
 
@@ -662,7 +626,7 @@ mod tests {
     #[test]
     fn sounds_are_valid_wav() {
         for s in [Sound::Start, Sound::Stop, Sound::Mark, Sound::Error] {
-            let w = synth(notes(s));
+            let w = wav(s);
             assert_eq!(&w[..4], b"RIFF");
             assert_eq!(u32::from_le_bytes(w[4..8].try_into().unwrap()) as usize, w.len() - 8);
             assert!(w.len() > 44 + 44_100 / 10); // au moins 0,1 s

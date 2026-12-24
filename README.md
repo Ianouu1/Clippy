@@ -36,7 +36,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   est suivi en ~1 s, et Discord relancé retrouve sa piste. Micro choisi absent : le bandeau de début le dit et le
   micro par défaut est enregistré.
 - **Bandeau en jeu** (5 s, en haut à droite, invisible dans la vidéo) au début et à la fin d'un enregistrement,
-  d'un clip ou d'un repère. Sons de confirmation désactivables. Quand un clip instantané est écrit, le bandeau
+  d'un clip ou d'un repère. Sons de confirmation désactivables, montés à partir d'instruments
+  (accordéon, koto, tambour). Quand un clip instantané est écrit, le bandeau
   « Clip prêt » reste 8 s avec **Ouvrir** (dans l'éditeur), **Copier pour Discord** et **Supprimer** (vers Supprimés
   récemment) ; pendant ces 8 s il prend les clics de la souris à son emplacement.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,

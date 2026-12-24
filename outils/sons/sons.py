@@ -1,0 +1,93 @@
+"""Sons de Clippy, montés à partir d'instruments de Zenology (skill zenology-sons) repitchés, retournés et découpés : trois familles au choix.
+Usage : ~/.zenology/venv/Scripts/python.exe outils/sons/sons.py      (Zenology ouvert la première fois seulement, prises gardées dans prises/)
+Chaque famille : debut, fin, repere, erreur. Courts, secs, attaque immédiate : ils passent par-dessus un jeu."""
+import sys
+from pathlib import Path
+import numpy as np
+from pedalboard import Compressor, HighpassFilter, Reverb
+from scipy.io import wavfile
+sys.path.insert(0, str(Path.home() / ".claude/skills/zenology-sons/scripts"))
+from zeno import SR, balaie, effets, enveloppe, glisse, hache, joue
+
+ICI = Path(__file__).resolve().parent
+
+def prise(preset, note, duree=.6, v=110):
+    """Une note de l'instrument, sans le silence du début, crête à 1."""
+    f = ICI / f"prises/{preset} {note} {v}.npy"
+    if not f.exists():
+        f.parent.mkdir(exist_ok=True)
+        np.save(f, joue(preset, [(0, duree, note, v)], duree + .5).astype(np.float32))
+    x = np.load(f).astype(float); m = np.abs(x).max(); assert m > 1e-4, f
+    return x[:, max(0, np.argmax(np.abs(x).max(0) > .06 * m) - 60):] / m
+
+def coup(preset, notes, duree, courbe=None, v=110, tombe=.03):
+    """Accord coupé net à `duree` ; courbe = glissé [(seconde, demi-tons)]."""
+    L = [prise(preset, n, v=v) for n in notes]; k = min(x.shape[1] for x in L); x = sum(x[:, :k] for x in L) / len(L) ** .7
+    if courbe: x = glisse(x, courbe)
+    return enveloppe(x[:, :int(duree * SR)], [(0, 0), (duree - tombe, 0), (duree, -60)])
+
+def monte(*calques):
+    """calques = (son, début s, gain dB)."""
+    out = np.zeros((2, max(int(a * SR) + x.shape[1] for x, a, g in calques)))
+    for x, a, g in calques: i = int(a * SR); out[:, i:i + x.shape[1]] += x * 10 ** (g / 20)
+    return out
+
+envers = lambda x: x[:, ::-1]
+fondu = lambda x, a, b: enveloppe(x, [(0, a), (x.shape[1] / SR, b)])
+
+def gorge(x, voyelles):
+    """Fait parler un son : trois résonances de gorge qui bougent. voyelles = [(seconde, lettre)]."""
+    V = dict(o=(420, 800, 2500), a=(800, 1300, 2700), i=(300, 2300, 3100), u=(320, 700, 2300), e=(520, 1850, 2600))
+    y = sum(g * balaie(x, [(t, V[v][k]) for t, v in voyelles], "BPF24", .72, 3) for k, g in ((0, 1), (1, .9), (2, .5)))
+    return y / np.abs(y).max() + .18 * x / np.abs(x).max()
+
+def soufflet():
+    """L'accordéon et le koto du drop de « Ctrl Z », joués trop vite et hachés : une petite machine qui inspire puis s'ouvre, et qui se referme d'un claquement."""
+    A = lambda notes, d, g: coup("Accordion", [n - 12 for n in notes], d, [(t, h + 12) for t, h in g])           # joué une octave plus vite : timbre de jouet
+    K = lambda n, d, h=0: coup("Koto", (n,), d, [(0, h), (d, h)], tombe=min(.12, d / 2))
+    tape = coup("Taiko", (48,), .13, [(0, 14), (.05, 5), (.13, 0)], tombe=.07)
+    ouvre = A((57, 64, 68, 71), .4, [(0, -3), (.05, 0), (.4, 0)]); ouvre = hache(ouvre, [(.055, 0, 1, 0), (.028, 0, 1, -60), (.3, .06, 1, 0)])
+    ferme = hache(A((57, 64, 68, 71), .4, [(0, 0), (.4, 0)]), [(.11, 0, 1, 0), (.03, 0, 1, -60), (.05, .1, -1, -2), (.05, .1, -1.5, -4)])
+    return dict(debut=monte((fondu(envers(K(76, .15, 12)), -14, 0), 0, -4), (ouvre, .175, 0), (K(69, .3), .175, -4), (K(80, .25, 12), .26, -10), (tape, .175, -3)),
+                fin=monte((ferme, 0, 0), (K(80, .12), 0, -5), (glisse(ferme, [(0, 0), (.25, -14)]), 0, -6), (tape, .275, 1), (K(52, .1, -5), .275, -2)),
+                repere=monte((K(83, .26), .03, 0), (envers(K(83, .035, 5)), 0, -5), (A((83,), .045, [(0, 0), (.045, 5)]), .03, -6), (coup("Bubble", (72,), .12, [(0, 7), (.1, 19)]), .045, -7)),
+                erreur=monte((hache(A((57, 58, 64), .3, [(0, -2), (.3, -5)]), [(.07, 0, 1, 0), (.045, .07, 1, -60), (.13, .15, -1, 0)]), 0, 0), (tape, 0, -5), (tape, .115, -5)))
+
+def lame():
+    """Un sabre et un rideau de théâtre : la corde claque à trois vitesses, le gong est coupé à la main."""
+    P = lambda n, d, g=((0, 0), (1, 0)): coup("Shamisen", (n,), d, list(g), tombe=min(.1, d / 2))
+    gong = lambda d, h: coup("Gongs", (60,), d, [(0, h), (d, h - 1)], tombe=d * .5)
+    tambour = coup("Taiko", (48,), .28, [(0, 9), (.05, 0), (.28, -3)], tombe=.16)
+    corde = hache(P(57, .3), [(.055, 0, 1, -3), (.05, 0, 1.335, -2), (.045, 0, 1.5, -1), (.24, 0, 2.0, 0)])
+    return dict(debut=monte((corde, 0, 0), (fondu(envers(gong(.15, 12)), -20, 0), 0, -7), (tambour, .15, -1), (gong(.3, 14), .15, -9), (P(69, .2, ((0, 12), (.2, 12.3))), .16, -10)),
+                fin=monte((fondu(envers(P(69, .13)), -10, 0), 0, -3), (gong(.13, 7), 0, -8), (P(57, .26, ((0, 7), (.06, 0), (.26, -2))), .15, 0), (tambour, .15, 0), (hache(P(45, .1), [(.05, 0, 1.5, 0)]), .33, -4), (tambour[:, :int(.09 * SR)] * np.linspace(1, 0, int(.09 * SR)), .33, -3)),
+                repere=monte((P(81, .22, ((0, -5), (.035, 0), (.12, 0), (.2, 2))), 0, 0), (coup("Music Box", (81,), .24, tombe=.15), .02, -6), (gong(.12, 24), 0, -13)),
+                erreur=monte((P(50, .06, ((0, 0), (.06, -4))), 0, 0), (P(51, .14, ((0, 0), (.14, -9))), .11, 0), (tambour[:, :int(.1 * SR)], .11, -4)))
+
+def gosier():
+    """Une basse slappée qui parle : « ou-aï » quand ça tourne, « aï-ou » quand ça s'arrête, « ip ! » au repère, « on-on » si ça refuse."""
+    B = lambda n, d, g=((0, 0), (1, 0)): coup("Slap Bass", (n, n + 12), d, list(g), tombe=.05)
+    G = lambda d, a, b, n=72: coup("Bubble", (n,), d, [(0, a), (d, b)], tombe=.04)
+    clic = lambda n: coup("Slap Bass", (n,), .025, [(0, 24), (.025, 12)], tombe=.015)
+    return dict(debut=monte((gorge(B(50, .4, ((0, -5), (.1, 0), (.2, 0), (.26, 7))), [(0, "u"), (.12, "u"), (.24, "a"), (.36, "i")]), 0, 0), (clic(57), 0, -5), (G(.13, 0, 14), .22, -8), (coup("Koto", (81,), .16, tombe=.1), .24, -9)),
+                fin=monte((gorge(B(57, .38, ((0, 0), (.1, 0), (.2, -7), (.38, -9))), [(0, "i"), (.08, "a"), (.2, "u"), (.38, "u")]), 0, 0), (clic(57), 0, -5), (G(.12, 10, -8), .2, -8), (coup("Taiko", (48,), .1, [(0, 10), (.1, 0)], tombe=.06), .33, -4)),
+                repere=monte((gorge(B(57, .15, ((0, 8), (.05, 15), (.15, 17))), [(0, "e"), (.05, "i"), (.15, "i")]), 0, 0), (G(.16, 5, 17), .02, -4), (coup("Koto", (86,), .2, tombe=.14), .04, -7)),
+                erreur=monte((gorge(B(43, .11, ((0, 2), (.11, 0))), [(0, "o"), (.11, "u")]), 0, 0), (gorge(B(43, .2, ((0, 0), (.2, -6))), [(0, "o"), (.2, "u")]), .15, 0), (clic(43), 0, -8), (clic(43), .15, -8)))
+
+def ecrit(f, x, niveau):
+    """Petite pièce autour, puis même force pour tous : énergie des 100 ms les plus fortes, crête sous -3 dB."""
+    x = effets(x, HighpassFilter(90), Compressor(-16, 3, 2, 60), Reverb(room_size=.12, wet_level=.07, dry_level=.93), queue=.12)
+    e = np.convolve((x ** 2).mean(0), np.ones(4800) / 4800, "same").max() ** .5
+    x = x * min(10 ** (niveau / 20) / e, 10 ** (-3 / 20) / np.abs(x).max())
+    x = x[:, :np.flatnonzero(np.abs(x).max(0) > 1e-3)[-1] + 1]; k = min(480, x.shape[1]); x[:, -k:] *= np.linspace(1, 0, k)
+    assert np.isfinite(x).all() and .08 < x.shape[1] / SR < .9, (f, x.shape)
+    f.parent.mkdir(exist_ok=True); wavfile.write(f, SR, (x.T * 32767).astype(np.int16)); return x
+
+if __name__ == "__main__":
+    for famille in (soufflet, lame, gosier):
+        suite = []
+        for nom, x in famille().items():
+            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, -19.5 if nom == "repere" else -18); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
+            s = np.abs(np.fft.rfft(m)) ** 2; h = np.fft.rfftfreq(len(m), 1 / SR); part = lambda a, b: s[(h >= a) & (h < b)].sum() / s.sum()
+            print(f"{famille.__name__:10} {nom:7} {len(m) / SR:.2f} s  crête {20 * np.log10(np.abs(m).max()):5.1f} dB  attaque {np.argmax(np.abs(m) > .3 * np.abs(m).max()) / 48:4.0f} ms  <300 {part(0, 300):.0%}  300-2k {part(300, 2000):.0%}  >2k {part(2000, 24000):.0%}")
+        wavfile.write(ICI / f"ecoute {famille.__name__}.wav", SR, (np.concatenate([suite[k] for k in (0, 2, 1, 3)], 1).T * 32767).astype(np.int16))      # début, repère, fin, erreur
