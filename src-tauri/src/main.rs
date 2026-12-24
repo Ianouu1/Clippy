@@ -18,6 +18,9 @@ use tauri::{include_image, AppHandle, Emitter, Listener, Manager, RunEvent, Stat
 
 type Sh<'a> = State<'a, Arc<Shared>>;
 
+// « command(async) » : la commande tourne hors du fil de la fenêtre. Sinon un disque lent ou le verrou de `rec`
+// (tenu plusieurs secondes pendant qu'un enregistrement démarre) gèle l'interface.
+
 /// Les commandes ne touchent qu'aux fichiers du dossier vidéos.
 fn owned(sh: &Shared, path: &Path) -> Result<PathBuf, String> {
     let root = std::fs::canonicalize(&sh.cfg().videos_dir).map_err(|e| e.to_string())?;
@@ -38,19 +41,19 @@ struct MediaLists {
     trash: Vec<media::Media>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_media(sh: Sh) -> MediaLists {
     let cfg = sh.cfg();
     let (sessions, clips) = media::list(&cfg, sh.recording_path().as_deref());
     MediaLists { sessions, clips, trash: media::list_trash(&cfg) }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn status(sh: Sh) -> Status {
     sh.status()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_sources() -> (Vec<win::Screen>, Vec<win::Window>) {
     (win::screens(), win::windows())
 }
@@ -65,7 +68,7 @@ async fn source_thumb(kind: String, id: i64) -> Result<tauri::ipc::Response, Str
     shot.map(tauri::ipc::Response::new).ok_or_else(|| "Aperçu indisponible".into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn record_source(app: AppHandle, sh: Sh, kind: String, id: i64) -> Result<Status, String> {
     recorder::record_source(&app, &sh, &kind, id)
 }
@@ -98,12 +101,12 @@ fn take_open() -> Option<PathBuf> {
     OPEN.lock().unwrap().take()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn dismiss_pause(sh: Sh) -> Status {
     recorder::dismiss_pause(&sh)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn toggle_recording(app: AppHandle, sh: Sh) -> Result<Status, String> {
     recorder::toggle(&app, &sh)
 }
@@ -158,7 +161,7 @@ async fn export_clip(
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_favorite(app: AppHandle, sh: Sh, path: PathBuf, on: bool) -> Result<(), String> {
     media::set_favorite(&owned(&sh, &path)?, on);
     let _ = app.emit("media-changed", ());
@@ -200,7 +203,7 @@ async fn track_waves(sh: Sh<'_>, path: PathBuf) -> Result<Vec<Vec<u8>>, String> 
 }
 
 /// Découper un clip sur place (les sessions ne se remplacent pas).
-#[tauri::command]
+#[tauri::command(async)]
 fn replace_clip(app: AppHandle, sh: Sh, path: PathBuf, with: PathBuf, start: f64, end: f64) -> Result<PathBuf, String> {
     let cfg = sh.cfg();
     let (path, with) = (owned(&sh, &path)?, owned(&sh, &with)?);
@@ -212,7 +215,7 @@ fn replace_clip(app: AppHandle, sh: Sh, path: PathBuf, with: PathBuf, start: f64
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
     media::trash(&sh.cfg(), &owned(&sh, &path)?)?;
     let _ = app.emit("media-changed", ());
@@ -228,21 +231,21 @@ fn trashed(sh: &Shared, path: &Path) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn restore_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<PathBuf, String> {
     let to = media::restore(&sh.cfg(), &trashed(&sh, &path)?)?;
     let _ = app.emit("media-changed", ());
     Ok(to)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn purge_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
     media::remove(&trashed(&sh, &path)?);
     let _ = app.emit("media-changed", ());
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_media(app: AppHandle, sh: Sh, path: PathBuf, new_name: String) -> Result<PathBuf, String> {
     let to = media::rename(&owned(&sh, &path)?, &new_name)?;
     let _ = app.emit("media-changed", ());
@@ -273,7 +276,7 @@ fn get_config(sh: Sh) -> Config {
     sh.cfg()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
     let cfg = config.normalized();
     cfg.save().map_err(|e| e.to_string())?;

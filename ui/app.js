@@ -657,7 +657,9 @@ function canvas(c) {
   return [c.getContext('2d'), c.width, c.height, dpr];
 }
 /* Frise : le mélange en gris (avec les volumes de chaque piste quand on les connaît) ; pistes dépliées, une ligne par piste à la place. */
-function drawWave() {
+let waveReq = 0;
+const drawWave = () => { cancelAnimationFrame(waveReq); waveReq = requestAnimationFrame(paintWave); }; // un dessin par image, même demandé dix fois
+function paintWave() {
   const [g, W, H] = canvas(wave);
   const ids = trIdx(), tw = E.tw && ids.every(i => E.tw[i]?.length) ? E.tw : null, split = tl.classList.contains('split');
   drawLanes(tw, ids, split);
@@ -673,22 +675,26 @@ function drawWave() {
 
 /* Bande d'images au-dessus de l'onde : vignettes 16:9 sur toute la largeur de la frise, prises par un second
    <video> (grabber) sans toucher au lecteur. Une vignette déjà prise dont le temps tombe dans la case resert
-   (zoom, défilement) ; les cases visibles d'abord ; chaque nouveau dessin annule la génération précédente. */
+   (zoom, défilement) ; seulement les cases visibles et un écran de chaque côté, jamais pendant un saut du lecteur ; chaque nouveau dessin annule la génération précédente. */
 const film = { el: $('#tl-film'), g: null, cache: new Map(), gen: 0, timer: 0 };
 async function drawFilm() {
   const gen = ++film.gen, [g, W, H] = canvas(film.el);
   if (!W || !H || !E.dur || !film.g) return;
-  const tw = Math.round(H * 16 / 9), per = E.dur * tw / W, n = Math.ceil(W / tw), have = [...film.cache.keys()], todo = [];
+  const tw = Math.round(H * 16 / 9), per = E.dur * tw / W, n = Math.ceil(W / tw), have = [...film.cache.keys()], todo = [], [x0, x1] = seen(W);
   for (let k = 0; k < n; k++) {
     const t = have.find(x => x >= k * per && x < (k + 1) * per);
     if (t != null) g.drawImage(film.cache.get(t), k * tw, 0, tw, H);
-    else todo.push(k);
+    else if ((k + 1) * tw > x0 && k * tw < x1) todo.push(k);
   }
   const mid = (tlScroll.scrollLeft + tlScroll.clientWidth / 2) / (tl.offsetWidth || 1) * W;
   todo.sort((a, b) => Math.abs((a + 0.5) * tw - mid) - Math.abs((b + 0.5) * tw - mid));
   const G = film.g, alive = () => gen === film.gen;
   for (const k of todo) {
-    const t = Math.min((k + 0.5) * per, E.dur - 0.05), bm = await G.grab(t, tw, H, alive);
+    // Le lecteur passe avant les vignettes : il a ses premières images, et aucun saut depuis 300 ms.
+    while (alive() && (V.readyState < 2 || V.seeking || performance.now() - sk.at < 300)) await new Promise(r => setTimeout(r, 100));
+    let t = Math.min((k + 0.5) * per, E.dur - 0.05);
+    if (S.list === 'sessions' && per >= 4) t = Math.floor(t / 2) * 2; // image clé : rien d'autre à décoder
+    const bm = await G.grab(t, tw, H, alive);
     if (!bm || film.g !== G) return; // annulé, éditeur fermé ou vidéo illisible
     film.cache.set(t, bm);
     if (alive()) g.drawImage(bm, k * tw, 0, tw, H);
@@ -725,6 +731,8 @@ new ResizeObserver(drawWave).observe($('#tl')); // pas l'onde : masquée quand l
 
 function closeEditor() {
   E.m = null;
+  sk.want = null;
+  sk.ready = false;
   E.gen++;
   cancelAnimationFrame(E.raf);
   V.pause();
@@ -756,7 +764,7 @@ function renameOpen() {
     const v = inp.value.trim();
     h.textContent = m.name;
     if (!ok || !v || v === m.name) return;
-    const t = V.currentTime;
+    const t = pos();
     closeEditor();
     const to = await call('rename_media', { path: m.path, newName: v });
     await loadMedia();
@@ -803,8 +811,8 @@ $('#ed-del').addEventListener('click', deleteOpen);
 // Points croisés, comme en montage : un début posé après la fin repousse la fin au bout de la vidéo ; une fin posée avant le début ramène le début à 0.
 const setIn = t => { E.inT = clamp(t, 0, E.dur - 0.1); if (E.outT < E.inT + 0.1) E.outT = E.dur; drawRange(); };
 const setOut = t => { E.outT = clamp(t, 0.1, E.dur); if (E.inT > E.outT - 0.1) E.inT = 0; drawRange(); };
-$('#set-in').addEventListener('click', e => { e.preventDefault(); setIn(V.currentTime); });
-$('#set-out').addEventListener('click', e => { e.preventDefault(); setOut(V.currentTime); });
+$('#set-in').addEventListener('click', e => { e.preventDefault(); setIn(pos()); });
+$('#set-out').addEventListener('click', e => { e.preventDefault(); setOut(pos()); });
 const parseT = s => {
   const p = s.trim().replace(',', '.').split(':');
   return p.length <= 3 && p.every(x => /^\d+(\.\d*)?$/.test(x)) ? p.reduce((a, x) => a * 60 + +x, 0) : NaN;
@@ -864,8 +872,7 @@ function setupTracks(m) {
       a.preload = 'auto';
       a.volume = V.volume * E.trVol[k + 1];
       a.playbackRate = V.playbackRate;
-      a.currentTime = V.currentTime;
-      if (!V.paused) a.play().catch(() => {});
+      a.addEventListener('loadeddata', () => { if (!V.paused) startA(a); });
       return a;
     });
     V.muted = true;
@@ -902,28 +909,55 @@ $('#tracks').addEventListener('keydown', e => {
   e.stopPropagation(); // sinon les flèches déplacent aussi la lecture
   if (d === undefined) muteTrack(h, +h.dataset.i); else setVol(+h.dataset.i, E.trVol[+h.dataset.i] + d);
 });
+// Comme la vidéo : pas de saut avant que la piste soit chargée (« loadeddata » la lance alors).
+const startA = a => { if (a.readyState < 2 && !a.seeking) return; a.currentTime = V.currentTime; a.play().catch(() => {}); };
 const eachA = f => { for (const a of E.aud) if (a) f(a); };
-V.addEventListener('seeking', () => eachA(a => { a.currentTime = V.currentTime; }));
+// En pause les pistes ne bougent pas (jusqu'à 7 sauts de plus par mouvement) : « play » les recale.
+V.addEventListener('seeking', () => { if (!V.paused) eachA(startA); });
 V.addEventListener('ratechange', () => eachA(a => { a.playbackRate = V.playbackRate; }));
 V.addEventListener('volumechange', () => E.aud.forEach((a, k) => { if (a) a.volume = V.volume * E.trVol[k + 1]; }));
-V.addEventListener('play', () => eachA(a => a.play().catch(() => {})));
+V.addEventListener('play', () => eachA(startA));
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => eachA(a => a.pause()));
 
 const loop = () => {
-  if (E.loopSel && (V.currentTime >= E.outT || V.currentTime < E.inT - 0.5)) V.currentTime = E.inT;
+  if (E.loopSel && (pos() >= E.outT || pos() < E.inT - 0.5)) seek(E.inT);
   drawHead();
-  eachA(a => { if (!a.seeking && Math.abs(a.currentTime - V.currentTime) > 0.12) a.currentTime = V.currentTime; });
+  eachA(a => { if (a.readyState > 1 && !a.seeking && Math.abs(a.currentTime - V.currentTime) > 0.12) a.currentTime = V.currentTime; });
   E.raf = requestAnimationFrame(loop);
 };
 const playIcons = () => document.querySelectorAll('#hud-play i');
 const togglePlay = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
-const seek = t => { V.currentTime = clamp(t, 0, E.dur); };
+/* Un seul saut vidéo à la fois : pendant un glissé, seul le dernier temps demandé compte. Un saut par mouvement de souris
+   annulait le précédent, et aucune image n'arrivait avant le lâcher. pos() = là où on va, sinon là où on est. */
+const sk = { want: null, asked: 0, at: -1e9, rough: false, ready: false };
+const pos = () => sk.want ?? V.currentTime;
+function goSeek() {
+  // Glissé sur une session : l'image clé d'avant (toutes les 2 s, voir -g dans recorder.rs) s'affiche sans décoder les suivantes.
+  sk.asked = sk.rough ? Math.floor(sk.want / 2) * 2 : sk.want;
+  V.currentTime = sk.asked;
+}
+function seek(t, rough = false) {
+  t = clamp(t, 0, E.dur);
+  sk.at = performance.now();
+  sk.want = t;
+  sk.rough = rough && S.list === 'sessions' && E.dur / tl.offsetWidth > 0.5; // zoomé, on vise l'image exacte
+  if (sk.ready && !V.seeking) goSeek();
+  drawHead();
+}
+// Jamais de saut avant la première image : l'index n'est pas lu, WebView2 relirait la vidéo depuis le début (1 Mo à la fois).
+V.addEventListener('loadeddata', () => { sk.ready = true; if (sk.want != null) goSeek(); });
+V.addEventListener('seeked', () => {
+  if (sk.want == null) return;
+  const next = sk.rough ? Math.floor(sk.want / 2) * 2 : sk.want;
+  if (next !== sk.asked) goSeek();
+  else if (!sk.rough) sk.want = null; // glissé en cours : la tête reste sous la souris, le lâcher fait le saut exact
+});
 V.addEventListener('play', () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); loop(); });
 for (const ev of ['pause', 'ended']) V.addEventListener(ev, () => { playIcons().forEach(i => { i.textContent = ''; }); cancelAnimationFrame(E.raf); drawHead(); });
 V.addEventListener('seeked', () => { if (V.paused) drawHead(); });
 V.addEventListener('click', () => { if (!E.cropOn) togglePlay(); });
 $('#hud-play').addEventListener('click', togglePlay);
-for (const b of document.querySelectorAll('[data-skip]')) b.addEventListener('click', () => seek(V.currentTime + +b.dataset.skip));
+for (const b of document.querySelectorAll('[data-skip]')) b.addEventListener('click', () => seek(pos() + +b.dataset.skip));
 $('#vol').addEventListener('input', e => { V.volume = +e.target.value; });
 $('#speed').addEventListener('change', e => { V.defaultPlaybackRate = V.playbackRate = +e.target.value; });
 
@@ -945,9 +979,10 @@ $('#hud-marks').addEventListener('pointerdown', e => {
   e.stopPropagation(); // sinon la barre déplace aussi la tête à l'endroit du clic
   jumpMarker(+d.dataset.t);
 });
-const hudSeek = e => { const r = hudBar.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur); };
+const hudSeek = e => { const r = hudBar.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur, true); };
 hudBar.addEventListener('pointerdown', e => { hudBar.setPointerCapture(e.pointerId); hudSeek(e); });
 hudBar.addEventListener('pointermove', e => { if (hudBar.hasPointerCapture(e.pointerId)) hudSeek(e); });
+hudBar.addEventListener('lostpointercapture', () => seek(pos()));
 let lastVol = 1;
 $('#hud-mute').addEventListener('click', () => {
   const v = V.volume ? 0 : lastVol;
@@ -960,12 +995,13 @@ const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen()
 $('#hud-full').addEventListener('click', toggleFull);
 document.addEventListener('fullscreenchange', () => { $('#hud-full i').textContent = document.fullscreenElement ? '\uE73F' : '\uE740'; });
 function drawHead() {
-  ph.style.left = pct(V.currentTime);
+  const now = pos();
+  ph.style.left = pct(now);
   if (E.dur) followHead();
-  hudFill.style.width = pct(V.currentTime);
-  hudTime.textContent = `${fmtDur(V.currentTime)} / ${fmtDur(E.dur)}`;
+  hudFill.style.width = pct(now);
+  hudTime.textContent = `${fmtDur(now)} / ${fmtDur(E.dur)}`;
   // Current marker = last one at or before the playhead (jumps land 2 s before it).
-  const ms = markers(), t = V.currentTime + 2.5;
+  const ms = markers(), t = now + 2.5;
   let i = ms.length - 1;
   while (i >= 0 && ms[i] > t) i--;
   if (i === E.cur) return;
@@ -999,7 +1035,7 @@ function setLoop(on) {
   E.loopSel = on;
   $('#loop-sel').classList.toggle('on', on);
   $('#loop-sel').textContent = on ? '■ Arrêter' : '↻ Revoir';
-  if (on) { V.currentTime = E.inT; V.play().catch(() => {}); }
+  if (on) { seek(E.inT); V.play().catch(() => {}); }
 }
 $('#loop-sel').addEventListener('click', () => setLoop(!E.loopSel));
 
@@ -1044,7 +1080,7 @@ function jumpMarker(t) {
 
 // Next/prev relative to where a jump would land (marker − 2 s); P restarts the current marker first.
 function stepMarker(dir) {
-  const ms = markers(), t = V.currentTime;
+  const ms = markers(), t = pos();
   const m = dir > 0 ? ms.find(x => x - 2 > t + 0.3) : ms.findLast(x => x - 2 < t - 0.3);
   if (m != null) jumpMarker(m);
 }
@@ -1058,7 +1094,7 @@ async function setMarkers(ms) {
   remember();
 }
 function addMarker() {
-  const t = Math.round(V.currentTime * 10) / 10;
+  const t = Math.round(pos() * 10) / 10;
   if (!markers().some(x => Math.abs(x - t) < 0.5)) setMarkers([...markers(), t]);
 }
 $('#mk-prev').addEventListener('click', () => stepMarker(-1));
@@ -1144,14 +1180,14 @@ tlScroll.addEventListener('scroll', filmLater, { passive: true }); // vignettes 
 // Zoomé : la frise suit la tête de lecture quand elle sort de la zone visible.
 function followHead() {
   if (tlZoom <= 1 || E.drag) return;
-  const x = V.currentTime / E.dur * tl.offsetWidth, w = tlScroll.clientWidth, l = tlScroll.scrollLeft;
+  const x = pos() / E.dur * tl.offsetWidth, w = tlScroll.clientWidth, l = tlScroll.scrollLeft;
   if (x < l || x > l + w) tlScroll.scrollLeft = x - w * 0.1;
 }
 
 function tlMove(e) {
   const r = tl.getBoundingClientRect();
   const t = clamp((e.clientX - r.left) / r.width, 0, 1) * E.dur;
-  if (E.drag === 'seek') { setLoop(false); V.currentTime = t; drawHead(); return; }
+  if (E.drag === 'seek') { setLoop(false); seek(t, true); return; }
   if (E.drag === 'move') {
     // Toute la sélection glisse, sa durée ne change pas.
     if (Math.abs(e.clientX - E.grab.x) < 3 && !E.grab.moved) return;
@@ -1187,6 +1223,7 @@ tl.addEventListener('pointermove', e => { if (E.drag) tlMove(e); });
 for (const ev of ['pointerup', 'pointercancel']) tl.addEventListener(ev, e => {
   // Simple clic dans la sélection (sans glisser) : déplace la tête de lecture, comme ailleurs sur la frise.
   if (ev === 'pointerup' && E.drag === 'move' && !E.grab.moved) { E.drag = 'seek'; tlMove(e); }
+  if (E.drag === 'seek') seek(pos()); // l'image exacte
   if (E.resume) V.play().catch(() => {});
   E.drag = null;
   E.resume = false;
@@ -1228,7 +1265,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if (S.view !== 'editor' || !E.m || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;
   if (e.target.matches('input[type=text], input:not([type]), textarea, select')) return;
-  const t = V.currentTime, step = 1 / 60;
+  const t = pos(), step = 1 / 60;
   switch (e.key.toLowerCase()) {
     case ' ': case 'k': document.activeElement?.blur(); togglePlay(); break;
     // Comme Medal : flèches = 1 s, Maj+flèches = 1 image.
@@ -1257,7 +1294,7 @@ document.addEventListener('keydown', e => {
 $('#help').addEventListener('click', () => $('#help-dlg').showModal());
 async function snap() {
   if (!E.m) return;
-  const out = await call('snapshot', { path: E.m.path, t: V.currentTime, crop: E.cropOn ? evenCrop() : null });
+  const out = await call('snapshot', { path: E.m.path, t: pos(), crop: E.cropOn ? evenCrop() : null });
   if (out) toast(`Capture : ${out.split(/[\\/]/).pop()}`);
 }
 $('#snap').addEventListener('click', snap);
