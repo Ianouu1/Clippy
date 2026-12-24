@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from pedalboard import Compressor, HighpassFilter, Reverb
 from scipy.io import wavfile
+from scipy.signal import lfilter
 sys.path.insert(0, str(Path.home() / ".claude/skills/zenology-sons/scripts"))
 from zeno import SR, balaie, effets, enveloppe, glisse, hache, joue
 
@@ -74,20 +75,25 @@ def gosier():
                 repere=monte((gorge(B(57, .15, ((0, 8), (.05, 15), (.15, 17))), [(0, "e"), (.05, "i"), (.15, "i")]), 0, 0), (G(.16, 5, 17), .02, -4), (coup("Koto", (86,), .2, tombe=.14), .04, -7)),
                 erreur=monte((gorge(B(43, .11, ((0, 2), (.11, 0))), [(0, "o"), (.11, "u")]), 0, 0), (gorge(B(43, .2, ((0, 0), (.2, -6))), [(0, "o"), (.2, "u")]), .15, 0), (clic(43), 0, -8), (clic(43), .15, -8)))
 
+def volume(x):
+    """Volume perçu en dB : pondération K (celle des LUFS), 400 ms les plus fortes."""
+    m = np.pad(x.mean(0), (0, SR // 2)); m = lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, .73248077421585], m)
+    return 10 * np.log10(np.convolve(lfilter([1, -2, 1], [1, -1.99004745483398, .99007225036621], m) ** 2, np.ones(19200) / 19200).max())
+
 def ecrit(f, x, niveau):
-    """Petite pièce autour, puis même force pour tous : énergie des 100 ms les plus fortes, crête sous -3 dB."""
+    """Petite pièce autour, puis même volume perçu pour tous."""
     x = effets(x, HighpassFilter(90), Compressor(-16, 3, 2, 60), Reverb(room_size=.12, wet_level=.07, dry_level=.93), queue=.12)
-    e = np.convolve((x ** 2).mean(0), np.ones(4800) / 4800, "same").max() ** .5
-    x = x * min(10 ** (niveau / 20) / e, 10 ** (-3 / 20) / np.abs(x).max())
+    x = x * 10 ** ((niveau - volume(x)) / 20); assert np.abs(x).max() < .7, f
     x = x[:, :np.flatnonzero(np.abs(x).max(0) > 1e-3)[-1] + 1]; k = min(480, x.shape[1]); x[:, -k:] *= np.linspace(1, 0, k)
     assert np.isfinite(x).all() and .08 < x.shape[1] / SR < .9, (f, x.shape)
     f.parent.mkdir(exist_ok=True); wavfile.write(f, SR, (x.T * 32767).astype(np.int16)); return x
 
+# Les anciens bips étaient à -22 (repère -24) : à volume mesuré égal, ces sons plus riches paraissent bien plus forts (avis de l'utilisateur), d'où 6 dB de moins.
 if __name__ == "__main__":
     for famille in (soufflet, lame, gosier):
         suite = []
         for nom, x in famille().items():
-            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, -19.5 if nom == "repere" else -18); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
+            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, -30 if nom == "repere" else -28); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
             s = np.abs(np.fft.rfft(m)) ** 2; h = np.fft.rfftfreq(len(m), 1 / SR); part = lambda a, b: s[(h >= a) & (h < b)].sum() / s.sum()
             print(f"{famille.__name__:10} {nom:7} {len(m) / SR:.2f} s  crête {20 * np.log10(np.abs(m).max()):5.1f} dB  attaque {np.argmax(np.abs(m) > .3 * np.abs(m).max()) / 48:4.0f} ms  <300 {part(0, 300):.0%}  300-2k {part(300, 2000):.0%}  >2k {part(2000, 24000):.0%}")
         wavfile.write(ICI / f"ecoute {famille.__name__}.wav", SR, (np.concatenate([suite[k] for k in (0, 2, 1, 3)], 1).T * 32767).astype(np.int16))      # début, repère, fin, erreur
