@@ -29,11 +29,13 @@ pub struct Meta {
     pub probed: bool,
     /// Sortie de « Supprimés récemment » (secondes Unix) : le ménage compte son âge à partir de là.
     pub restored: u64,
+    /// Réparation repoussée au prochain démarrage : pas la place d'une copie entière.
+    pub no_room: bool,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0 }
+        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0, no_room: false }
     }
 }
 
@@ -53,6 +55,7 @@ pub struct Media {
     recording: bool,
     /// Repères qu'aucun clip ne couvre.
     unclipped: usize,
+    no_room: bool,
     clipped: Vec<(f64, f64)>,
     from: Option<(u64, f64, f64)>,
     deleted: u64,
@@ -409,9 +412,15 @@ fn audio_track_count(cfg: &Config, path: &Path) -> usize {
 /// Reconstruit l'index d'une vidéo coupée net (crash, PC éteint) : copie sans réencodage, quelques secondes.
 /// Rend false si la vidéo est restée telle quelle.
 pub fn repair(cfg: &Config, path: &Path) -> bool {
+    repair_with(cfg, path, path.parent().and_then(crate::win::free_space))
+}
+
+fn repair_with(cfg: &Config, path: &Path, free: Option<u64>) -> bool {
     // Il faut la place d'une copie entière : sans elle, ffmpeg remplirait le disque et arrêterait la partie en cours.
     let need = path.metadata().map_or(0, |m| m.len()) + crate::recorder::FREE_STOP;
-    if path.parent().and_then(crate::win::free_space).is_some_and(|b| b < need) {
+    let no_room = free.is_some_and(|b| b < need);
+    edit_meta(path, |m| m.no_room = no_room);
+    if no_room {
         return false;
     }
     let tmp = path.with_extension(format!("repair.{}", path.extension().and_then(|e| e.to_str()).unwrap_or("webm")));
@@ -686,6 +695,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 duration: meta.duration,
                 thumb,
                 unclipped: unclipped(&meta.markers, &meta.clipped),
+                no_room: meta.no_room,
                 clipped: meta.clipped,
                 from: meta.from,
                 markers: meta.markers,
@@ -908,6 +918,21 @@ mod tests {
         assert_eq!(std::fs::read(&cut).unwrap(), b"x");
         let m = read_meta(&cut);
         assert!(!m.complete && m.markers == vec![5.0]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Pas la place d'une copie : la vidéo reste telle quelle et la carte le dit, jusqu'à l'essai suivant.
+    #[test]
+    fn postponed_repair_is_shown() {
+        let root = std::env::temp_dir().join(format!("clippy-place-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ffmpeg: "absent".into(), ..Default::default() };
+        let v = cfg.sessions_dir().join("GTA.webm");
+        std::fs::write(&v, b"x").unwrap();
+        write_meta(&v, &Meta { complete: false, markers: vec![5.0], ..Default::default() });
+        let shown = || list_dir(&cfg.sessions_dir(), None)[0].no_room;
+        assert!(!repair_with(&cfg, &v, Some(crate::recorder::FREE_STOP)) && shown());
+        assert!(std::fs::read(&v).unwrap() == b"x" && read_meta(&v).markers == vec![5.0]);
+        assert!(!repair_with(&cfg, &v, Some(crate::recorder::FREE_STOP + 1)) && !shown(), "assez de place : l'échec vient d'ailleurs");
         let _ = std::fs::remove_dir_all(&root);
     }
 
