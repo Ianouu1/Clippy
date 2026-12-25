@@ -16,6 +16,10 @@ use tauri::{AppHandle, Emitter};
 pub const NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL: u32 = 0x0000_4000;
 const SEGMENT: f64 = 4.0;
+/// Place libre exigée pour démarrer tout seul, et celle sous laquelle on arrête proprement (et refuse tout démarrage).
+/// Disque plein, ffmpeg meurt et tout repartirait en boucle ; l'écart évite de redémarrer aussitôt arrêté.
+const FREE_START: u64 = 3 << 30;
+const FREE_STOP: u64 = 1 << 30;
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -174,7 +178,11 @@ fn start_failed(app: &AppHandle, cfg: &Config, mon: windows::Win32::Foundation::
         return;
     }
     if cfg.overlay {
-        let why = if e.to_string() == HDR { "HDR : ffmpeg trop ancien" } else { "Capture de l'écran impossible" };
+        let why = match e.to_string() {
+            s if s == HDR => "HDR : ffmpeg trop ancien",
+            s if s == FULL => "Disque presque plein",
+            _ => "Capture de l'écran impossible",
+        };
         crate::overlay::show(app, mon, "end", "Pas d'enregistrement", why);
     }
     if cfg.sounds {
@@ -251,14 +259,15 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         let game_gone = rec.pid.is_some_and(|p| !win::process_alive(p));
         // Copie d'une fenêtre choisie : une fois la fenêtre fermée, il n'y aurait plus que du noir.
         let window_gone = rec.pid.is_none() && rec.mirror.is_some() && !win::window_exists(rec.fg.hwnd);
-        if died || game_gone || window_gone {
+        let full = win::free_space(&cfg.sessions_dir()).is_some_and(|b| b < FREE_STOP);
+        if died || game_gone || window_gone || full {
             let rec = guard.take().unwrap();
             drop(guard);
             // Capture tombée en pleine partie : reprise au prochain coup d'œil (sauf si elle tombe aussitôt, à chaque fois).
-            if died && !game_gone && rec.now() > 10.0 {
+            if died && !game_gone && !full && rec.now() > 10.0 {
                 *candidate = rec.pid;
             }
-            let why = if game_gone { "jeu fermé".into() } else if window_gone { "fenêtre fermée".into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
+            let why = if game_gone { "jeu fermé".into() } else if window_gone { "fenêtre fermée".into() } else if full { FULL.into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
             log(&format!("fin de {} ({why})", rec.path.display()));
             rec.overlay(app, &cfg, false);
             let _ = app.emit("status", sh.status());
@@ -302,7 +311,8 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         // Deux coups d'œil d'affilée sur le même jeu : évite de démarrer sur un plein écran furtif.
         Some(f) if *candidate == Some(f.pid) => {
             *candidate = None;
-            match start(&cfg, &f, Some(f.pid), false) {
+            let room = win::free_space(&cfg.sessions_dir()).is_none_or(|b| b >= FREE_START);
+            match if room { start(&cfg, &f, Some(f.pid), false) } else { Err(std::io::Error::other(FULL)) } {
                 Ok(rec) => {
                     rec.overlay(app, &cfg, true);
                     *guard = Some(rec);
@@ -565,6 +575,7 @@ fn container(video: &[String]) -> (&'static str, &'static str) {
     if video.iter().any(|a| a.contains("264")) { ("mkv", "matroska") } else { ("webm", "webm") }
 }
 
+const FULL: &str = "le disque des vidéos est presque plein";
 const HDR: &str = "l'écran est en HDR et ce ffmpeg est trop ancien pour le capturer : installe la version 9.1 ou coupe le HDR";
 
 /// L'écran donne-t-il des images 8 bits maintenant ? Pas en HDR avec un vieux ffmpeg (6.0), ni pendant un changement de mode d'affichage.
@@ -626,6 +637,9 @@ pub fn warm_up(cfg: Config) {
 fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> std::io::Result<Rec> {
     let game = game_name(&fg.exe);
     let dir = cfg.sessions_dir();
+    if win::free_space(&dir).is_some_and(|b| b < FREE_STOP) {
+        return Err(std::io::Error::other(FULL));
+    }
     let idx = win::output_index(fg.monitor);
     // Fenêtre : Windows Graphics Capture (suit la fenêtre même cachée par une autre), dimensions arrondies au pair.
     let screen = format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps);
@@ -908,6 +922,13 @@ mod tests {
         assert_eq!(game_name("[100%].exe"), "100");
         assert_eq!(game_name("%.exe"), "Jeu");
     }
+
+    #[test]
+    fn free_space() {
+        assert!(win::free_space(&std::env::temp_dir()).unwrap() > 0);
+        assert_eq!(win::free_space(Path::new("?:\\nulle part")), None, "illisible : on enregistre quand même");
+    }
+
     /// Filme la copie d'une vraie fenêtre ouverte : `cargo test mirror -- --ignored --nocapture`.
     #[test]
     #[ignore]

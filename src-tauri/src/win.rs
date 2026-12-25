@@ -586,6 +586,13 @@ pub fn reload_hotkeys(thread_id: u32) {
 }
 
 /// Horodatage local "2026-12-16 21-04-33" pour les noms de fichiers.
+/// Octets libres sur le disque de ce dossier (None : dossier injoignable).
+pub fn free_space(dir: &std::path::Path) -> Option<u64> {
+    let mut free = 0;
+    let dir = windows::core::HSTRING::from(dir);
+    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&dir, Some(&mut free), None, None) }.ok().map(|_| free)
+}
+
 pub fn local_stamp() -> String {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)

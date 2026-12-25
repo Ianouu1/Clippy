@@ -42,7 +42,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   récemment) ; pendant ces 8 s il prend les clics de la souris à son emplacement.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,
   les sessions interrompues (crash, PC éteint) sont réparées ; si ffmpeg meurt en pleine partie, une nouvelle
-  session repart toute seule en quelques secondes. Fiches et réglages sont écrits d'un bloc : une coupure de courant ne
+  session repart toute seule en quelques secondes. Sous 1 Go libre, l'enregistrement s'arrête proprement (il en faut 3
+  pour démarrer tout seul) et le bandeau le dit une fois. Fiches et réglages sont écrits d'un bloc : une coupure de courant ne
   les abîme pas.
 
 ## Raccourcis (modifiables ou désactivables)
