@@ -866,7 +866,10 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     }
     let pending: Vec<(f64, f64)> = rec.ranges.lock().unwrap().iter().filter(|r| r.state == State::Pending).map(|r| (r.start, r.end.min(duration))).collect();
     for (s, e) in pending {
-        let _ = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game, &|_| true);
+        if let Err(err) = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game, &|_| true) {
+            log(&format!("clip de {} raté : {err}", hms(s)));
+            media::clip_failed(&rec.path, s, (e - cfg.clip_after).max(s));
+        }
     }
     let _ = std::fs::remove_dir_all(ring_dir(&rec.path));
     // La partie suivante a pu démarrer entre-temps.

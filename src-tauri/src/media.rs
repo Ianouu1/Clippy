@@ -619,6 +619,15 @@ fn unclipped(markers: &[f64], clipped: &[(f64, f64)]) -> usize {
     markers.iter().filter(|&&t| !clipped.iter().any(|&(s, e)| t >= s - 1.0 && t <= e + 1.0)).count()
 }
 
+/// Clip demandé en jeu mais raté (disque plein, ffmpeg absent) : son passage n'est plus noté comme clippé,
+/// et un repère garde le moment, à clipper plus tard.
+pub fn clip_failed(path: &Path, start: f64, at: f64) {
+    edit_meta(path, |m| {
+        m.clipped.retain(|c| c.0 != start);
+        m.markers = clean_times([m.markers.clone(), vec![at]].concat());
+    });
+}
+
 pub fn set_from(path: &Path, from: (u64, f64, f64)) {
     edit_meta(path, |m| m.from = Some(from));
 }
@@ -993,6 +1002,17 @@ mod tests {
         assert_eq!(level(0.0), 0);
         assert_eq!(level(1e-3), 127); // -30 dB : mi-hauteur
     }
+    #[test]
+    fn failed_clip_leaves_a_marker() {
+        let root = std::env::temp_dir().join(format!("clippy-raté-{}", std::process::id()));
+        let v = root.join("GTA.webm");
+        write_meta(&v, &Meta { markers: vec![5.0, 90.0], clipped: vec![(10.0, 40.0), (60.0, 80.0)], ..Default::default() });
+        clip_failed(&v, 10.0, 35.0);
+        let m = read_meta(&v);
+        assert_eq!((m.markers, m.clipped), (vec![5.0, 35.0, 90.0], vec![(60.0, 80.0)]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn unclipped_markers() {
         assert_eq!(unclipped(&[5.0, 30.0, 100.0], &[(20.0, 29.5), (95.0, 120.0)]), 1);
