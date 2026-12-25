@@ -442,6 +442,10 @@ pub fn repair_all(cfg: &Config) -> usize {
             let _ = std::fs::remove_dir_all(d.path());
         }
     }
+    // Copie de réparation coupée net elle aussi : l'originale est encore là, on recommence.
+    for m in list_dir(&cfg.sessions_dir(), None).iter().filter(|m| m.name.ends_with(".repair")) {
+        let _ = remove(&m.path);
+    }
     let todo: Vec<_> = list_dir(&cfg.sessions_dir(), None).into_iter().filter(|m| !side(&m.path, "json").exists() || !read_meta(&m.path).complete).collect();
     for m in &todo {
         let mut meta = read_meta(&m.path);
@@ -765,20 +769,15 @@ pub fn cleanup(cfg: &Config, keep: &[PathBuf]) -> usize {
     for (dir, days, to_trash) in [(cfg.sessions_dir(), cfg.session_max_days, false), (cfg.clips_dir(), cfg.clip_max_days, true)] {
         for m in list_dir(&dir, None) {
             if !m.favorite && !keep.contains(&m.path) && expired(m.since, now, days) {
-                if to_trash {
-                    let _ = trash(cfg, &m.path);
-                } else {
-                    remove(&m.path);
-                }
-                n += 1;
+                let gone = if to_trash { trash(cfg, &m.path).is_ok() } else { remove(&m.path).is_ok() };
+                n += gone as usize;
             }
         }
     }
     // Supprimés depuis plus de 30 jours : effacés pour de bon (sans date connue : gardés).
     for m in list_trash(cfg) {
         if m.deleted > 0 && expired(m.deleted, now, TRASH_DAYS) {
-            remove(&m.path);
-            n += 1;
+            n += remove(&m.path).is_ok() as usize;
         }
     }
     n + enforce_quota(cfg, keep)
@@ -799,9 +798,10 @@ fn enforce_quota(cfg: &Config, keep: &[PathBuf]) -> usize {
         if (old.favorite && old.deleted == 0) || keep.contains(&old.path) {
             continue;
         }
-        total -= old.size;
-        remove(&old.path);
-        n += 1;
+        if remove(&old.path).is_ok() {
+            total -= old.size;
+            n += 1;
+        }
     }
     n
 }
@@ -810,10 +810,14 @@ fn side_exts() -> impl Iterator<Item = String> {
     ["json", "jpg", "wave", "wave2", "tracks"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm")))
 }
 
-/// Effacement définitif de la vidéo et de ses fichiers annexes.
-pub fn remove(path: &Path) {
-    let _ = std::fs::remove_file(path);
-    side_exts().for_each(|e| drop(std::fs::remove_file(side(path, &e))));
+/// Effacement définitif de la vidéo et de ses fichiers annexes. Vidéo ouverte ailleurs (VLC…) : rien n'est effacé,
+/// sinon elle resterait sans ses repères ni son favori.
+pub fn remove(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => side_exts().for_each(|e| drop(std::fs::remove_file(side(path, &e)))),
+    }
+    Ok(())
 }
 
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
@@ -836,6 +840,23 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn open_video_keeps_its_markers() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("clippy-open-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ..Default::default() };
+        let v = cfg.sessions_dir().join("GTA.webm");
+        std::fs::write(&v, b"x").unwrap();
+        write_meta(&v, &Meta { markers: vec![5.0], ..Default::default() });
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&v).unwrap(); // comme un lecteur vidéo
+        assert!(remove(&v).is_err());
+        assert_eq!(read_meta(&v).markers, vec![5.0]);
+        drop(held);
+        remove(&v).unwrap();
+        assert!(!v.exists() && read_meta(&v).markers.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn replace_clip_keeps_name_and_shifts_markers() {
         let root = std::env::temp_dir().join(format!("clippy-trim-{}", std::process::id()));

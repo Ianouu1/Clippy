@@ -165,7 +165,7 @@ async fn export_clip(
                 Ok(p) => made.push(p),
                 Err(e) => {
                     if e == media::CANCELLED {
-                        made.iter().for_each(|p: &PathBuf| media::remove(p)); // les clips déjà finis du même lot
+                        made.iter().for_each(|p: &PathBuf| drop(media::remove(p))); // les clips déjà finis du même lot
                     }
                     return Err(e);
                 }
@@ -272,7 +272,7 @@ fn restore_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<PathBuf, Strin
 
 #[tauri::command(async)]
 fn purge_media(app: AppHandle, sh: Sh, path: PathBuf) -> Result<(), String> {
-    media::remove(&trashed(&sh, &path)?);
+    media::remove(&trashed(&sh, &path)?).map_err(|e| e.to_string())?;
     let _ = app.emit("media-changed", ());
     Ok(())
 }
