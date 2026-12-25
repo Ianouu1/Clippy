@@ -489,6 +489,7 @@ fn quit(app: &AppHandle) {
 fn main() {
     // Identifiant différent de celui des raccourcis : sinon la barre des tâches montre leur icône, figée, et jamais le rouge.
     let _ = unsafe { windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::w!("fr.ianouu.clippy.fenetre")) };
+    config::keep_window_data();
     let cfg = Config::load();
     if !config::data_dir().join("config.json").exists() {
         let _ = cfg.save();

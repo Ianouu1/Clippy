@@ -98,6 +98,26 @@ pub fn find_ffmpeg() -> String {
     dirs.into_iter().map(|d| d.join("ffmpeg.exe")).find(|f| f.is_file()).map_or("ffmpeg".into(), |f| f.to_string_lossy().into_owned())
 }
 
+/// L'identifiant de l'appli a changé le 25/12/2026 : le dossier de sa fenêtre suit, sinon l'affichage choisi (format d'export, pistes) repart à zéro.
+pub fn keep_window_data() {
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        move_window_data(std::path::Path::new(&local));
+    }
+}
+
+fn move_window_data(local: &std::path::Path) {
+    let new = local.join("fr.ianouu.clippy");
+    if new.exists() {
+        return;
+    }
+    let old = std::fs::read_dir(local).into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
+        p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("fr.") && n.ends_with(".clippy"))
+    });
+    if let Some(old) = old {
+        let _ = std::fs::rename(old, new);
+    }
+}
+
 pub fn data_dir() -> PathBuf {
     let d = PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("Clippy");
     let _ = std::fs::create_dir_all(&d);
@@ -192,5 +212,20 @@ mod tests {
         assert!(matches("*GTAProcess.exe", "FiveM_b3258_GTAProcess.exe"));
         assert!(matches("FiveM*", "FiveM_b3258_GTAProcess.exe"));
         assert!(!matches("GTA5.exe", "GTA5_Enhanced.exe"));
+    }
+
+    #[test]
+    fn window_data_follows_identifier() {
+        let d = std::env::temp_dir().join(format!("clippy-id-{}", std::process::id()));
+        for n in ["fr.ancien.clippy", "fr.ancien.clippy.essai", "Clippy"] {
+            std::fs::create_dir_all(d.join(n)).unwrap();
+        }
+        std::fs::write(d.join(r"fr.ancien.clippy\x"), "1").unwrap();
+        move_window_data(&d);
+        assert!(d.join(r"fr.ianouu.clippy\x").exists() && !d.join("fr.ancien.clippy").exists());
+        std::fs::create_dir_all(d.join("fr.ancien.clippy")).unwrap();
+        move_window_data(&d);
+        assert!(d.join("fr.ancien.clippy").exists() && d.join("fr.ancien.clippy.essai").exists() && d.join(r"fr.ianouu.clippy\x").exists());
+        std::fs::remove_dir_all(d).unwrap();
     }
 }
