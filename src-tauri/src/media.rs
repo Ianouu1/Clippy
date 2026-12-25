@@ -407,7 +407,13 @@ fn audio_track_count(cfg: &Config, path: &Path) -> usize {
 }
 
 /// Reconstruit l'index d'une vidéo coupée net (crash, PC éteint) : copie sans réencodage, quelques secondes.
-pub fn repair(cfg: &Config, path: &Path) {
+/// Rend false si la vidéo est restée telle quelle.
+pub fn repair(cfg: &Config, path: &Path) -> bool {
+    // Il faut la place d'une copie entière : sans elle, ffmpeg remplirait le disque et arrêterait la partie en cours.
+    let need = path.metadata().map_or(0, |m| m.len()) + crate::recorder::FREE_STOP;
+    if path.parent().and_then(crate::win::free_space).is_some_and(|b| b < need) {
+        return false;
+    }
     let tmp = path.with_extension(format!("repair.{}", path.extension().and_then(|e| e.to_str()).unwrap_or("webm")));
     let mut c = ffmpeg(cfg);
     c.arg("-i").arg(path).args(["-map", "0", "-c", "copy"]).arg(&tmp);
@@ -429,8 +435,10 @@ pub fn repair(cfg: &Config, path: &Path) {
         m.complete = true;
         write_meta(path, &m);
         make_thumb(cfg, path, m.duration);
+        true
     } else {
         let _ = std::fs::remove_file(&tmp);
+        false
     }
 }
 
@@ -442,9 +450,12 @@ pub fn repair_all(cfg: &Config) -> usize {
             let _ = std::fs::remove_dir_all(d.path());
         }
     }
-    // Copie de réparation coupée net elle aussi : l'originale est encore là, on recommence.
-    for m in list_dir(&cfg.sessions_dir(), None).iter().filter(|m| m.name.ends_with(".repair")) {
-        let _ = remove(&m.path);
+    // Copie de réparation coupée net elle aussi : on recommence, mais seulement si l'originale est encore là.
+    for m in list_dir(&cfg.sessions_dir(), None) {
+        let orig = m.name.strip_suffix(".repair").map(|n| m.path.with_file_name(format!("{n}.{}", m.path.extension().unwrap_or_default().to_string_lossy())));
+        if orig.is_some_and(|o| o.exists()) {
+            let _ = remove(&m.path);
+        }
     }
     let todo: Vec<_> = list_dir(&cfg.sessions_dir(), None).into_iter().filter(|m| !side(&m.path, "json").exists() || !read_meta(&m.path).complete).collect();
     for m in &todo {
@@ -798,10 +809,9 @@ fn enforce_quota(cfg: &Config, keep: &[PathBuf]) -> usize {
         if (old.favorite && old.deleted == 0) || keep.contains(&old.path) {
             continue;
         }
-        if remove(&old.path).is_ok() {
-            total -= old.size;
-            n += 1;
-        }
+        // Ouverte ailleurs : elle partira la prochaine fois, aucune plus récente n'est effacée à sa place.
+        total -= old.size;
+        n += remove(&old.path).is_ok() as usize;
     }
     n
 }
@@ -854,6 +864,41 @@ mod tests {
         drop(held);
         remove(&v).unwrap();
         assert!(!v.exists() && read_meta(&v).markers.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Quota dépassé et plus vieille session ouverte ailleurs : la plus récente n'est pas effacée à sa place.
+    #[test]
+    fn quota_spares_newer_when_oldest_is_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("clippy-quota-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), max_storage_gb: 15e-9, session_max_days: 0, ..Default::default() };
+        let (old, new) = (cfg.sessions_dir().join("a.webm"), cfg.sessions_dir().join("b.webm"));
+        for p in [&old, &new] { std::fs::write(p, [0; 10]).unwrap(); }
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(999)).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&old).unwrap();
+        assert_eq!(cleanup(&cfg, &[]), 0);
+        assert!(old.exists() && new.exists());
+        drop(held);
+        assert_eq!(cleanup(&cfg, &[]), 1);
+        assert!(!old.exists() && new.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Réparation impossible (ici sans ffmpeg) : rien n'est perdu et la session reste à réparer.
+    #[test]
+    fn failed_repair_loses_nothing() {
+        let root = std::env::temp_dir().join(format!("clippy-repair-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ffmpeg: "absent".into(), ..Default::default() };
+        let [cut, copy, alone] = ["GTA.webm", "GTA.repair.webm", "Ace.repair.webm"].map(|n| cfg.sessions_dir().join(n));
+        for p in [&cut, &copy, &alone] { std::fs::write(p, b"x").unwrap(); }
+        write_meta(&cut, &Meta { complete: false, markers: vec![5.0], game: "GTA".into(), ..Default::default() });
+        repair_all(&cfg);
+        assert!(!copy.exists(), "copie coupée net : l'originale est là");
+        assert!(alone.exists(), "sans originale, c'est la seule qui reste");
+        assert_eq!(std::fs::read(&cut).unwrap(), b"x");
+        let m = read_meta(&cut);
+        assert!(!m.complete && m.markers == vec![5.0]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

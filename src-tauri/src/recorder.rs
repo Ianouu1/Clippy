@@ -19,7 +19,7 @@ const SEGMENT: f64 = 4.0;
 /// Place libre exigée pour démarrer tout seul, et celle sous laquelle on arrête proprement (et refuse tout démarrage).
 /// Disque plein, ffmpeg meurt et tout repartirait en boucle ; l'écart évite de redémarrer aussitôt arrêté.
 const FREE_START: u64 = 3 << 30;
-const FREE_STOP: u64 = 1 << 30;
+pub const FREE_STOP: u64 = 1 << 30;
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -259,7 +259,8 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         let game_gone = rec.pid.is_some_and(|p| !win::process_alive(p));
         // Copie d'une fenêtre choisie : une fois la fenêtre fermée, il n'y aurait plus que du noir.
         let window_gone = rec.pid.is_none() && rec.mirror.is_some() && !win::window_exists(rec.fg.hwnd);
-        let full = win::free_space(&cfg.sessions_dir()).is_some_and(|b| b < FREE_STOP);
+        // Le disque de cette session : le dossier a pu changer dans les Réglages depuis le début.
+        let full = rec.path.parent().and_then(win::free_space).is_some_and(|b| b < FREE_STOP);
         if died || game_gone || window_gone || full {
             let rec = guard.take().unwrap();
             drop(guard);
@@ -269,7 +270,12 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
             }
             let why = if game_gone { "jeu fermé".into() } else if window_gone { "fenêtre fermée".into() } else if full { FULL.into() } else { format!("ffmpeg arrêté : {}", std::fs::read_to_string(crate::config::data_dir().join("ffmpeg.log")).unwrap_or_default().trim()) };
             log(&format!("fin de {} ({why})", rec.path.display()));
-            rec.overlay(app, &cfg, false);
+            if full && !game_gone {
+                // Ici plutôt qu'au prochain essai : une fenêtre choisie à la main n'en a pas, l'arrêt resterait sans raison.
+                start_failed(app, &cfg, rec.fg.monitor, &std::io::Error::other(FULL));
+            } else {
+                rec.overlay(app, &cfg, false);
+            }
             let _ = app.emit("status", sh.status());
             finish_later(app, sh, rec);
             return;
@@ -837,16 +843,17 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     if !rec.path.exists() {
         return;
     }
-    if !clean {
-        // ffmpeg tué ou planté : la vidéo est lisible (Matroska) mais sans index, on le reconstruit.
-        media::repair(&cfg, &rec.path);
-    }
+    // ffmpeg tué ou planté : la vidéo est lisible (Matroska) mais sans index, on le reconstruit.
+    let whole = clean || media::repair(&cfg, &rec.path);
     let real = media::probe_duration(&cfg, &rec.path);
     let duration = real.unwrap_or_else(|| rec.now());
     if let Some(s) = rec.open_clip.take() {
         rec.ranges.lock().unwrap().push(Range { start: s, end: duration, state: State::Pending });
     }
     rec.save_meta(true, real);
+    if !whole {
+        media::edit_meta(&rec.path, |m| m.complete = false); // réparation refaite au prochain démarrage
+    }
     if let Some(l) = levels {
         media::save_levels(&rec.path, std::mem::take(&mut *l.lock().unwrap()));
     }
