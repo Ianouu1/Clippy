@@ -3,7 +3,7 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "git fetch -q origin; git status -sb" }
+          { "type": "command", "command": "git fetch -q origin; git status -sb; git config user.email | grep -q 'users.noreply.github.com$' || echo 'ATTENTION : adresse des commits pas réglée sur ce PC. Préviens l utilisateur et règle-la (CLAUDE.md) avant tout commit.'" }
         ]
       }
     ]
