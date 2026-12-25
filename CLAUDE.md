@@ -15,5 +15,6 @@ L'utilisateur code aussi depuis un autre PC (portable) : le dépôt GitHub `orig
   de commit. Les commits portent l'adresse anonyme de GitHub, à régler une fois sur chaque PC, dans ce dossier :
   `git config user.name Ianouu1` et `git config user.email 128500617+Ianouu1@users.noreply.github.com`.
   Les notes de recherche (`reports/`, `research_notes/`) restent sur le PC, hors de Git.
+- Si un outil `maj_projet` est disponible, l'appeler à la fin de chaque demande qui a fait avancer Clippy (projet `clippy`).
 
 Le reste (compiler, installer, pièges) est dans `HANDOFF.md`.
