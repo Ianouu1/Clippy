@@ -553,13 +553,13 @@ pub enum Sound {
     Error,
 }
 
-/// Fabriqués par `outils/sons/sons.py` ; changer de famille : remplacer `velours` par `murmure`, `ronron`, `feutre`, `harpe` ou `boite` (doux), `gosier`, `soufflet` ou `lame` (vifs).
+/// Fabriqués par `outils/sons/sons.py` ; changer de famille : remplacer `bebe` par `hoquet` ou `choeur` (petites voix), `velours`, `murmure`, `ronron`, `feutre`, `harpe` ou `boite` (doux), `gosier`, `soufflet` ou `lame` (vifs).
 fn wav(s: Sound) -> &'static [u8] {
     match s {
-        Sound::Start => include_bytes!("../../outils/sons/velours/debut.wav"),
-        Sound::Stop => include_bytes!("../../outils/sons/velours/fin.wav"),
-        Sound::Mark => include_bytes!("../../outils/sons/velours/repere.wav"),
-        Sound::Error => include_bytes!("../../outils/sons/velours/erreur.wav"),
+        Sound::Start => include_bytes!("../../outils/sons/bebe/debut.wav"),
+        Sound::Stop => include_bytes!("../../outils/sons/bebe/fin.wav"),
+        Sound::Mark => include_bytes!("../../outils/sons/bebe/repere.wav"),
+        Sound::Error => include_bytes!("../../outils/sons/bebe/erreur.wav"),
     }
 }
 
