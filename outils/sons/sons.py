@@ -1,6 +1,6 @@
-"""Sons de Clippy, montés à partir d'instruments de Zenology (skill zenology-sons) repitchés, retournés et découpés : trois familles douces, trois plus vives.
+"""Sons de Clippy, montés à partir d'instruments de Zenology (skill zenology-sons) repitchés, retournés et découpés : des familles douces, trois plus vives.
 Usage : ~/.zenology/venv/Scripts/python.exe outils/sons/sons.py [famille…]      (Zenology ouvert la première fois seulement, prises gardées dans prises/)
-Chaque famille : debut, fin, repere, erreur. Les douces (feutre, harpe, boite) entrent en fondu : les autres font sursauter."""
+Chaque famille : debut, fin, repere, erreur. Les douces (DOUX) entrent en fondu : les autres font sursauter."""
 import sys
 from pathlib import Path
 import numpy as np

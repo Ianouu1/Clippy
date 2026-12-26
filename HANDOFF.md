@@ -41,7 +41,7 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 ## Sons (25/12/2026)
 
 - Les bips synthétisés faisaient « trop IA ». `outils/sons/sons.py` monte trois familles à partir de prises Zenology (repitchées, retournées, découpées) : `gosier` (choisie le 25/12, faisait sursauter : attaque instantanée, glissés), `soufflet`, `lame`. Écoute : `outils/sons/ecoute <famille>.wav` (début, repère, fin, erreur). Changer : `wav()` dans `win.rs`. Volume : réglage `soundVolume`, 50 = fichiers tels quels, appliqué par `at_volume`.
-- Depuis le 26/12/2026, trois familles douces : `feutre` (installée, pas encore jugée par l'utilisateur), `harpe`, `boite`. Entrée en fondu de 25 à 30 ms, notes fixes, passe-bas à 3,5 kHz, 3 dB de moins.
+- Depuis le 26/12/2026, des familles douces. L'utilisateur aime l'idée de `gosier` mais la veut moins agressive : `velours` (installée, pas encore jugée) met sa voix 7 dB derrière du bois et une nappe, `murmure` la garde seule, `ronron` la fait dire par une nappe ; sans rapport avec elle : `feutre`, `harpe`, `boite`. Entrée en fondu de 25 à 90 ms, glissés lents ou aucun, passe-bas à 3,5 kHz, 3 dB de moins.
 - Pas de samples tirés de morceaux existants : le dépôt est sur GitHub. `prises/` et les écoutes restent hors de Git, Zenology les refait.
 
 ## Douze risques corrigés (25/12/2026)
