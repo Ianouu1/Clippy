@@ -1,5 +1,5 @@
 """Sons de Clippy, montés à partir d'instruments de Zenology (skill zenology-sons) repitchés, retournés et découpés : trois familles douces, trois plus vives.
-Usage : ~/.zenology/venv/Scripts/python.exe outils/sons/sons.py      (Zenology ouvert la première fois seulement, prises gardées dans prises/)
+Usage : ~/.zenology/venv/Scripts/python.exe outils/sons/sons.py [famille…]      (Zenology ouvert la première fois seulement, prises gardées dans prises/)
 Chaque famille : debut, fin, repere, erreur. Les douces (feutre, harpe, boite) entrent en fondu : les autres font sursauter."""
 import sys
 from pathlib import Path
@@ -106,7 +106,36 @@ def boite():
                 repere=monte((B(74, .45), 0, 0), (G(67), 0, -12)),
                 erreur=monte((B(62, .35), 0, 0), (B(59, .55), .2, 0)))
 
-DOUX = (feutre, harpe, boite)
+def parle(preset, n, duree, glisse_, voyelles, entre=.06):
+    """La voix de gosier sans le claquement : entrée et sortie en fondu, glissés lents."""
+    x = gorge(coup(preset, (n, n + 12), duree, glisse_, tombe=.05), voyelles); t = np.arange(x.shape[1]) / SR
+    return x * np.sin(np.minimum(1, t / entre) * np.pi / 2) ** 2 * np.sin(np.minimum(1, (t[-1] - t) / (duree * .45)) * np.pi / 2) ** 2
+
+def voix(preset, entre):
+    """Les quatre mots de gosier : « ou-aï », « aï-ou », « i », « on-on »."""
+    P = lambda *a: parle(preset, *a, entre)
+    return dict(debut=P(50, .55, [(0, 0), (.16, 0), (.32, 7)], [(0, "u"), (.16, "u"), (.32, "a"), (.5, "i")]),
+                fin=P(57, .55, [(0, 0), (.14, 0), (.32, -7)], [(0, "i"), (.12, "a"), (.32, "u"), (.55, "u")]),
+                repere=P(57, .26, [(0, 10), (.09, 12)], [(0, "e"), (.09, "i"), (.26, "i")]),
+                erreur=monte((P(50, .2, [(0, 0), (.2, -1)], [(0, "o"), (.2, "u")]), 0, 0), (P(50, .32, [(0, -2), (.32, -5)], [(0, "o"), (.32, "u")]), .22, 0)))
+
+def murmure():
+    """Gosier à voix basse : la même basse, sans clic ni taiko."""
+    return voix("Slap Bass", .06)
+
+def velours():
+    """Gosier en retrait derrière deux lames de bois et une nappe, qui portent les mêmes notes que lui."""
+    v = voix("Slap Bass", .06); M = lambda n, d=.6: note("Pop SynthMallet", n, d); fond = note("Soft Saw Pad", 62, .8, .2)
+    return dict(debut=monte((v["debut"], 0, -7), (M(62), .02, -4), (M(69, .7), .24, 0), (fond, 0, -14)),
+                fin=monte((v["fin"], 0, -7), (M(69), .02, -2), (M(62, .7), .24, 0), (fond, 0, -14)),
+                repere=monte((v["repere"], 0, -7), (M(81, .4), .02, 0)),
+                erreur=monte((v["erreur"], 0, -5), (M(62, .3), .02, -2), (M(57, .5), .24, 0)))
+
+def ronron():
+    """Le même mot dit par une nappe au lieu d'une basse slappée : plus rien ne claque."""
+    return voix("Soft Saw Pad", .09)
+
+DOUX = (murmure, velours, ronron, feutre, harpe, boite)
 
 def volume(x):
     """Volume perçu en dB : pondération K (celle des LUFS), 400 ms les plus fortes."""
@@ -125,6 +154,7 @@ def ecrit(f, x, niveau, doux=False):
 # Les anciens bips étaient à -22 (repère -24) : à volume mesuré égal, ces sons plus riches paraissent bien plus forts (avis de l'utilisateur), d'où 11 dB de moins (6 ne suffisaient pas).
 if __name__ == "__main__":
     for famille in (*DOUX, soufflet, lame, gosier):
+        if sys.argv[1:] and famille.__name__ not in sys.argv[1:]: continue
         suite = []
         for nom, x in famille().items():
             y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, (-35 if nom == "repere" else -33) - 3 * (famille in DOUX), famille in DOUX); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
