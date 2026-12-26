@@ -927,6 +927,13 @@ function drawHead() {
   const ms = markers(), t = now + 2.5;
   let i = ms.length - 1;
   while (i >= 0 && ms[i] > t) i--;
+  // Sur ce repère (de l'arrivée d'un saut à juste après lui) : « + Repère » devient « − Repère ».
+  const here = i >= 0 && now <= ms[i] + 0.5 ? i : -1;
+  if (here !== E.here) {
+    E.here = here;
+    $('#mk-add').textContent = here < 0 ? '+ Repère' : '− Repère';
+    $('#mk-add').title = here < 0 ? 'Poser un repère ici (M)' : `Supprimer le repère ${here + 1} (M)`;
+  }
   if (i === E.cur) return;
   E.cur = i;
   const rows = $('#mk-list').children;
@@ -972,7 +979,7 @@ function drawMarks() {
   $('.mknav').hidden = !ms.length;
   $('#mk-n').textContent = plural(ms.length, 'repère');
   $('#mk-list').innerHTML = ms.map((t, i) => `<div class="row" data-i="${i}"><span><b>${i + 1}</b> ${fmtDur(t)}</span><button class="x" title="Supprimer ce repère">✕</button></div>`).join('');
-  E.cur = -2; // forces the highlight refresh in drawHead
+  E.cur = E.here = -2; // forces the highlight refresh in drawHead
   if (!E.dur) return;
   // Passages déjà clippés : un trait en bas de la frise.
   for (const [s, e] of E.m.clipped || []) {
@@ -1020,13 +1027,14 @@ async function setMarkers(ms) {
   if (E.m === m) { drawMarks(); drawHead(); }
   remember();
 }
-function addMarker() {
-  const t = Math.round(pos() * 10) / 10;
-  if (!markers().some(x => Math.abs(x - t) < 0.5)) setMarkers([...markers(), t]);
+function toggleMarker() {
+  drawHead(); // E.here à jour même juste après un déplacement
+  if (E.here >= 0) setMarkers(markers().filter((_, i) => i !== E.here));
+  else setMarkers([...markers(), Math.round(pos() * 10) / 10]);
 }
 $('#mk-prev').addEventListener('click', () => stepMarker(-1));
 $('#mk-next').addEventListener('click', () => stepMarker(1));
-$('#mk-add').addEventListener('click', addMarker);
+$('#mk-add').addEventListener('click', toggleMarker);
 $('#mk-list').addEventListener('click', e => {
   const r = e.target.closest('.row');
   if (!r) return;
@@ -1221,7 +1229,7 @@ document.addEventListener('keydown', e => {
     case 'o': setOut(t); break;
     case 'n': stepMarker(1); break;
     case 'p': stepMarker(-1); break;
-    case 'm': addMarker(); break;
+    case 'm': toggleMarker(); break;
     case 's': snap(); break;
     case 'enter': document.activeElement?.blur(); addSeg(); break; // preventDefault below also cancels a focused button's click
     case 'h': $('#help-dlg').showModal(); break;
