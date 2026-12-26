@@ -24,7 +24,7 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - Fond (choix de l'utilisateur parmi neuf rendus : flou 4 px, noir 35 %, `#back` dans `menu.css`) : une image de l'écran prise juste avant l'ouverture (`BACKDROP`), donc figée. La fenêtre du menu couvre tout l'écran ; un clic hors du cadre ferme. Mesuré : menu en 0,15 s, fond en 0,27 s (version debug).
 - `CLIPPY_NOFOCUS=1` (debug) l'ouvre sur le dernier écran sans prendre le focus.
 - Fermeture : toujours par `act()` dans `menu.js`, qui efface cadre et fond ensemble (0,14 s) avant de cacher la fenêtre. L'animation de fenêtre de Windows est coupée (`DWMWA_TRANSITIONS_FORCEDISABLED`) : les deux à la suite faisaient un effet bizarre, refusé par l'utilisateur.
-- Les clics des 350 premières millisecondes sont ignorés : en jeu, le curseur est souvent au milieu de l'écran, donc sur le menu.
+- Les clics sur un bouton des 350 premières millisecondes sont ignorés (à côté du cadre, ils ferment tout de suite) : en jeu, le curseur est souvent au milieu de l'écran, donc sur le menu.
 - Vérifié par-dessus Roblox en fenêtre agrandie (ouvrir, repère, Échap, arrêter). **Pas testé** : par-dessus un jeu en plein écran. En plein écran exclusif, perdre le focus peut réduire le jeu ; `close` le rouvre.
 - Pour essayer sans toucher au Clippy installé : exe compilé avec un autre `identifier` (`TAURI_CONFIG`), autres `APPDATA` / `LOCALAPPDATA`, faux `reg.exe` à côté.
 

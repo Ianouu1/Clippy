@@ -63,6 +63,7 @@ window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, rec
   opened = Date.now();
   const mine = ++round, on = status.recording;
   leaving = false;
+  document.activeElement.blur(); // bouton cliqué la fois d'avant
   document.body.className = '';
   $('#back').className = '';
   $('#back').replaceChildren();
@@ -77,7 +78,6 @@ window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, rec
     const tick = () => { $('#time').textContent = hms(Math.max(0, Date.now() / 1000 - status.since)); };
     tick();
     clock = setInterval(tick, 1000);
-    $('[data-act=marker]').focus();
     return;
   }
   const target = status.paused || game;
@@ -93,8 +93,9 @@ window.__TAURI__.event.listen('menu-close', () => act('close'));
 addEventListener('blur', () => act('hide'));
 addEventListener('keydown', e => { if (e.key === 'Escape') act('close'); });
 document.addEventListener('click', e => {
-  if (Date.now() - opened < 350) return; // clic donné au jeu au moment d'ouvrir
+  if (Date.now() - opened < 350) return; // clic donné au jeu au moment d'ouvrir : jamais sur un bouton
   const b = e.target.closest('[data-act]');
   if (b) act(b.dataset.act, Number(b.dataset.id || 0));
-  else if (!e.target.closest('main')) act('close');
 });
+// À côté : ferme dès l'appui, même pendant l'ouverture.
+document.addEventListener('pointerdown', e => { if (!e.target.closest('main')) act('close'); });
