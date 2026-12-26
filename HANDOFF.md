@@ -11,6 +11,13 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - **Compiler, installer, relancer :** `outils/maj.ps1` fait tout (pull GitHub, `cargo tauri build --no-bundle` ~25 s grâce au LTO léger, exe copié dans `dist/` hors git et par-dessus l'installé ; installeur `/S` seulement s'il n'est pas encore installé ; relance de `%LOCALAPPDATA%\Clippy\clippy.exe`, la copie qui tourne au quotidien). Bouton « Mettre à jour » dans Réglages → Système ; Clippy le lance aussi tout seul toutes les 2 min s'il est au repos et que le code local ou GitHub est plus récent que lui (`auto_update` dans `main.rs`, une tentative par version, notée dans `%APPDATA%\Clippy\maj-tentee.txt`). Sur le PC de jeu, le lancer depuis l'app Claude a installé au bon endroit ; sur le portable, passer par `run_in_terminal` (voir ligne suivante).
 - **Après chaque changement : réinstaller ET relancer Clippy**, l'utilisateur le veut systématiquement : `clippy.exe --update` (voir `CLAUDE.md`). Depuis l'app Claude, lancer l'installeur dans le terminal de l'utilisateur (`run_in_terminal`) : un process lancé par Claude voit un `%LOCALAPPDATA%` virtualisé, et l'installation atterrirait dans le dossier privé de l'app Claude au lieu du vrai `%LOCALAPPDATA%\Clippy`.
 
+## Jeux en fenêtre (26/12/2026)
+
+- Roblox en fenêtre agrandie n'était jamais enregistré : seul le plein écran comptait. `win::known_game` lit maintenant `HKCU\System\GameConfigStore\Children` (`MatchedExeFullPath`, la liste de jeux de Windows), puis regarde le dossier (`in_game_folder`). `not_a_game` écarte clients, lanceurs et outils ; les fenêtres Java classiques (`SunAwt…`) aussi, car Windows compte le `java.exe` de Minecraft comme un jeu.
+- `start` filme la fenêtre seule quand le jeu n'est pas en plein écran (au-delà de 1080p, `game_window` le fait déjà). Passage en plein écran : nouvelle session à la suite (`went_full` dans `tick`), pas essayé avec un vrai jeu.
+- Limites : une fenêtre seulement agrandie garde la taille du départ ; un jeu inconnu de Windows et installé ailleurs doit être en plein écran ou en liste blanche.
+- Tests : `games_and_tools` ; `cargo test open_windows -- --ignored --nocapture` dit ce que la détection pense de chaque fenêtre ouverte ; `follow_window` passe par le chemin d'un jeu en fenêtre.
+
 ## Identifiant `fr.ianouu.clippy` (25/12/2026)
 
 - Il a changé : `config::keep_window_data` renomme au démarrage l'ancien dossier `%LOCALAPPDATA%\fr.*.clippy` (données WebView2 : format d'export, pistes dépliées). Réglages et vidéos n'en dépendent pas.

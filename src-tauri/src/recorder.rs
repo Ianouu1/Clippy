@@ -284,6 +284,10 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
         let now_on = rec.pid.and_then(|_| win::window_monitor(rec.fg.hwnd)).filter(|m| *m != rec.fg.monitor);
         // Le jeu a changé de fenêtre (écran de lancement puis jeu) : l'ancienne ne donnerait plus que du noir.
         let new_window = win::foreground().filter(|f| Some(f.pid) == rec.pid && f.hwnd != rec.fg.hwnd && !win::window_shown(rec.fg.hwnd));
+        // Commencé en fenêtre, passé en plein écran : sinon l'image garderait la petite taille du départ.
+        // shortcut: une fenêtre seulement agrandie garde la taille du départ, à revoir si un jeu démarre en tout petit.
+        let went_full = win::foreground().filter(|f| rec.pid.is_some() && rec.by_window && !rec.fg.fullscreen && !is_big(&rec.fg.monitor) && f.hwnd == rec.fg.hwnd && f.fullscreen);
+        let new_window = new_window.or(went_full);
         if let (Some(f), false) = (&new_window, rec.by_window) {
             rec.fg.hwnd = f.hwnd; // écran filmé en entier : on suit juste la nouvelle fenêtre
             return;
@@ -640,6 +644,10 @@ pub fn warm_up(cfg: Config) {
     });
 }
 
+fn is_big(m: &windows::Win32::Foundation::RECT) -> bool {
+    (m.right - m.left) * (m.bottom - m.top) > 1920 * 1200
+}
+
 fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> std::io::Result<Rec> {
     let game = game_name(&fg.exe);
     let dir = cfg.sessions_dir();
@@ -649,10 +657,12 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
     let idx = win::output_index(fg.monitor);
     // Fenêtre : Windows Graphics Capture (suit la fenêtre même cachée par une autre), dimensions arrondies au pair.
     let screen = format!("ddagrab=output_idx={idx}:framerate={}", cfg.fps);
+    // Jeu en fenêtre : elle seule, pas le Bureau autour. Au-delà de 1080p, `game_window` s'en charge déjà.
+    let window = window || (pid.is_some() && !fg.fullscreen && !is_big(&fg.monitor));
     let area = window.then(|| win::window_area_on(fg.hwnd, fg.monitor)).flatten();
     let m = fg.monitor;
     let (mw, mh) = (m.right - m.left, m.bottom - m.top);
-    let big = mw * mh > 1920 * 1200;
+    let big = is_big(&m);
     // Jeu au-delà de 1080p : sa fenêtre, réduite en 1080p par la carte. Filmer l'écran 4K prend plus de la moitié
     // du GPU au jeu. Windows 10 entoure de jaune ce qui est capturé : on capture donc une copie hors de l'écran.
     let game_window = big && !window && pid.is_some();
@@ -978,7 +988,8 @@ mod tests {
         cfg.videos_dir = dir.to_string_lossy().into_owned();
         std::fs::create_dir_all(cfg.sessions_dir().join(".clippy")).unwrap();
         let fg = win::describe(HWND(green as *mut _)).unwrap();
-        let mut rec = start(&cfg, &fg, None, true).unwrap();
+        // Comme la détection d'un jeu en fenêtre : `start` doit choisir la fenêtre tout seul.
+        let mut rec = start(&cfg, &fg, Some(fg.pid), false).unwrap();
         let copied = rec.mirror.is_some();
         let pos = |h: isize, x, y, w, hh| unsafe { SetWindowPos(HWND(h as *mut _), None, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE).unwrap() };
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));

@@ -43,10 +43,7 @@ pub fn describe(hwnd: HWND) -> Option<Foreground> {
         if pid == 0 || pid == std::process::id() {
             return None;
         }
-        let mut class = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut class) as usize;
-        let class = String::from_utf16_lossy(&class[..n]);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+        if matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
             return None;
         }
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -61,23 +58,83 @@ pub fn describe(hwnd: HWND) -> Option<Foreground> {
     }
 }
 
-/// Un jeu = liste blanche, ou plein écran hors liste noire. Un process illisible (anti-cheat) passe si plein écran.
+fn class_name(hwnd: HWND) -> String {
+    let mut class = [0u16; 64];
+    let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    String::from_utf16_lossy(&class[..n])
+}
+
+/// Un jeu = liste blanche, ou, hors liste noire, plein écran ou jeu connu de Windows (même en fenêtre).
+/// Un process illisible (anti-cheat) passe si plein écran.
 pub fn is_game(fg: &Foreground, cfg: &Config) -> bool {
     if cfg.whitelist.iter().any(|p| matches(p, &fg.exe)) {
         return true;
     }
-    fg.fullscreen && !cfg.blacklist.iter().any(|p| matches(p, &fg.exe))
+    !cfg.blacklist.iter().any(|p| matches(p, &fg.exe)) && (fg.fullscreen || known_game(fg))
+}
+
+/// Jeu reconnu sans plein écran : liste de jeux tenue par Windows (mode Jeu), sinon dossier d'une plateforme.
+fn known_game(fg: &Foreground) -> bool {
+    // Une fenêtre Java classique partage le java.exe de Minecraft, que Windows compte comme un jeu.
+    if class_name(HWND(fg.hwnd as *mut _)).starts_with("SunAwt") {
+        return false;
+    }
+    exe_path(fg.pid).is_some_and(|p| !not_a_game(&p) && (in_game_folder(&p) || windows_games().any(|g| g.eq_ignore_ascii_case(&p))))
+}
+
+/// Clients et outils que Windows range avec les jeux, ou installés dans les mêmes dossiers.
+fn not_a_game(path: &str) -> bool {
+    const TOOLS: [&str; 14] = [
+        "leagueclient", "riotclient", "riot client", "robloxstudio", "launcher", "crashreport", "crashhandler", "wallpaper32", "wallpaper64",
+        "blender", "aseprite", "krita", "obs64", "vrmonitor",
+    ];
+    let exe = path.rsplit('\\').next().unwrap_or_default().to_lowercase();
+    TOOLS.iter().any(|t| exe.contains(t))
+}
+
+fn in_game_folder(path: &str) -> bool {
+    const FOLDERS: [&str; 7] =
+        [r"\steamapps\common\", r"\epic games\", r"\riot games\", r"\gog games\", r"\gog galaxy\games\", r"\xboxgames\", r"\roblox\versions\"];
+    let p = path.to_lowercase();
+    FOLDERS.iter().any(|f| p.contains(f))
+}
+
+/// Exe des jeux déjà vus par Windows (chemins complets).
+fn windows_games() -> impl Iterator<Item = String> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::System::Registry::{RegCloseKey, RegEnumKeyW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ};
+    let mut games = vec![];
+    unsafe {
+        let mut root = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, w!(r"System\GameConfigStore\Children"), None, KEY_READ, &mut root).is_ok() {
+            let mut key = [0u16; 256];
+            let mut i = 0;
+            while RegEnumKeyW(root, i, Some(&mut key)).is_ok() {
+                i += 1;
+                let mut buf = [0u16; 1024];
+                let mut len = (buf.len() * 2) as u32;
+                if RegGetValueW(root, PCWSTR(key.as_ptr()), w!("MatchedExeFullPath"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len)).is_ok() {
+                    games.push(String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]));
+                }
+            }
+            let _ = RegCloseKey(root);
+        }
+    }
+    games.into_iter()
 }
 
 pub fn exe_name(pid: u32) -> Option<String> {
+    exe_path(pid).map(|p| p.rsplit('\\').next().unwrap_or_default().to_string())
+}
+
+fn exe_path(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
         let _ = CloseHandle(h);
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        ok.then(|| path.rsplit('\\').next().unwrap_or_default().to_string())
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
     }
 }
 
@@ -632,6 +689,30 @@ mod tests {
         assert_eq!(i32::from_le_bytes(b[18..22].try_into().unwrap()), 320);
         let w = windows().into_iter().find(|w| !w.minimized).expect("une fenêtre ouverte");
         assert!(thumbnail(w.hwnd, RECT::default(), 320).is_some());
+    }
+
+    #[test]
+    fn games_and_tools() {
+        for p in [r"D:\SteamLibrary\steamapps\common\PEAK\PEAK.exe", r"C:\Riot Games\League of Legends\Game\League of Legends.exe", r"C:\x\Roblox\Versions\version-1\RobloxPlayerBeta.exe"] {
+            assert!(in_game_folder(p) && !not_a_game(p), "{p}");
+        }
+        for p in [r"C:\Riot Games\League of Legends\LeagueClientUx.exe", r"C:\x\Roblox\Versions\version-1\RobloxStudioBeta.exe", r"C:\x\Epic Games\Launcher\EpicGamesLauncher.exe"] {
+            assert!(not_a_game(p), "{p}");
+        }
+        assert!(!in_game_folder(r"C:\Program Files\Notepad++\notepad++.exe"));
+    }
+
+    /// Ce que la détection dit de chaque fenêtre ouverte : `cargo test open_windows -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn open_windows() {
+        let t = std::time::Instant::now();
+        println!("{} jeux connus de Windows, lus en {:?}", windows_games().count(), t.elapsed());
+        for w in windows() {
+            if let Some(f) = describe(HWND(w.hwnd as *mut _)) {
+                println!("{} | plein écran {} | jeu {}", f.exe, f.fullscreen, is_game(&f, &Config::default()));
+            }
+        }
     }
 
     #[test]
