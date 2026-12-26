@@ -121,13 +121,18 @@ function show(view) {
 /* ---------- lists ---------- */
 const grid = $('#grid');
 
-const card = (m, i) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
+// Poids d'un fichier : le chiffre en grand, et une barre comparée au plus lourd de la liste.
+const bigSize = b => fmtSize(b).replace(/ (\S+)$/, ' <small>$1</small>');
+const heaviest = list => Math.max(1, ...list.map(m => m.size));
+const meta = (m, sub, max) => `<div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div><b class="size">${bigSize(m.size)}</b>
+<div class="sub">${sub}</div><span class="weight"><i style="width:${m.size / max * 100}%"></i></span></div>`;
+
+const card = (m, i, max) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur"${m.no_room ? ' title="Pas assez de place pour réparer la fin coupée : nouvel essai au prochain démarrage de Clippy"' : ''}>${m.recording ? '● REC' : m.no_room ? 'À réparer' : m.duration ? fmtDur(m.duration) : ''}</span>
 ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
 ${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
-<div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
-<div class="sub"><b>${esc(m.game || '—')}</b>${fmtDate(m.modified)} · ${fmtSize(m.size)}</div></div>
+${meta(m, (m.game && !m.name.startsWith(m.game) ? esc(m.game) + ' · ' : '') + fmtDate(m.modified), max)}
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
 <div class="acts">${S.list === 'clips' ? '<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button>' : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
 </article>`;
@@ -154,13 +159,14 @@ function renderList() {
     if (!groups.has(key)) groups.set(key, { list: [] });
     groups.get(key).list.push(i);
   });
+  const max = heaviest(items);
   let html = '';
   S.vis = [];
   S.groups = new Map();
   for (const [key, g] of groups) {
     S.groups.set(key, g.list.map(i => items[i].path));
     if (key) html += `<h4 class="day" data-g="${esc(key)}" title="Sélectionner la journée">${esc(key)}</h4>`;
-    for (const i of g.list) { S.vis.push(i); html += card(items[i], i); }
+    for (const i of g.list) { S.vis.push(i); html += card(items[i], i, max); }
   }
   // Drop selected items that vanished (deleted elsewhere, renamed).
   const paths = new Set(items.map(m => m.path));
@@ -228,14 +234,13 @@ document.addEventListener('keydown', e => {
 const trashGrid = $('#trash-grid');
 const daysLeft = m => Math.max(0, Math.ceil((m.deleted + 30 * 86400 - Date.now() / 1000) / 86400));
 function renderTrash() {
-  const items = S.trash;
+  const items = S.trash, max = heaviest(items);
   $('#trash-info').textContent = `${items.length} · ${fmtSize(items.reduce((a, m) => a + m.size, 0))}`;
   $('#trash-empty').disabled = !items.length;
   trashGrid.innerHTML = items.map((m, i) => `<article class="card gone" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur">${m.duration ? fmtDur(m.duration) : ''}</span></div>
-<div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div>
-<div class="sub"><b>${/[\\/]Sessions[\\/][^\\/]*$/.test(m.path) ? 'Session' : 'Clip'}</b>${m.deleted ? `encore ${daysLeft(m)} j` : ''} · ${fmtSize(m.size)}</div></div>
+${meta(m, `${/[\\/]Sessions[\\/][^\\/]*$/.test(m.path) ? 'Session' : 'Clip'}${m.deleted ? ` · encore ${daysLeft(m)} j` : ''}`, max)}
 <div class="acts"><button data-act="restore" title="Restaurer">&#xE777;</button><button data-act="delete" title="Supprimer définitivement">&#xE74D;</button></div>
 </article>`).join('') || '<div class="empty">Aucun élément supprimé.</div>';
 }
@@ -280,7 +285,7 @@ function renderTools() {
   // Jauge : sessions, clips et supprimés sur la limite des sessions (ou le total s'il la dépasse).
   const size = l => l.reduce((a, m) => a + m.size, 0), [ss, cs, ts] = [size(S.sessions), size(S.clips), size(S.trash)];
   const lim = (S.cfg?.maxStorageGb || 0) * 2 ** 30, tot = Math.max(lim, ss + cs + ts, 1), w = b => `style="width:${b / tot * 100}%"`;
-  $('#disk').innerHTML = `<span class="gauge"><i class="g-s" ${w(ss)}></i><i class="g-c" ${w(cs)}></i><i class="g-t" ${w(ts)}></i></span>${fmtSize(ss)}${lim ? ` sur ${S.cfg.maxStorageGb} Go` : ''}`;
+  $('#disk').innerHTML = `<span class="gauge"><i class="g-s" ${w(ss)}></i><i class="g-c" ${w(cs)}></i><i class="g-t" ${w(ts)}></i></span><b class="size">${bigSize(ss)}</b>${lim ? ` sur ${S.cfg.maxStorageGb} Go` : ''}`;
   $('#disk').hidden = S.list === 'clips';
   $('#disk').title = `Sessions ${fmtSize(ss)} · Clips ${fmtSize(cs)} · Supprimés ${fmtSize(ts)}\nAu-delà de la limite, les sessions les plus anciennes sont supprimées (sauf les favoris)`;
 }
@@ -504,7 +509,7 @@ function openEditor(m) {
   setZoom(1, 0);
   Object.assign(H, { past: [], future: [], cur: null });
   $('#ed-title').textContent = m.name;
-  $('#ed-sub').textContent = `${S.list === 'sessions' ? `${hm(m.modified - E.dur)} – ${hm(m.modified)}` : `${m.game || '—'} · ${fmtDate(m.modified)}`} · ${fmtSize(m.size)}`;
+  $('#ed-sub').innerHTML = `<b class="size">${bigSize(m.size)}</b> ${S.list === 'sessions' ? `${hm(m.modified - E.dur)} – ${hm(m.modified)}` : `${esc(m.game || '—')} · ${fmtDate(m.modified)}`}`;
   drawFav();
   $('#clip-name').value = '';
   setCrop(false);

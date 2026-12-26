@@ -40,8 +40,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   est suivi en ~1 s, et Discord relancé retrouve sa piste. Micro choisi absent : le bandeau de début le dit et le
   micro par défaut est enregistré.
 - **Bandeau en jeu** (5 s, en haut à droite, invisible dans la vidéo) au début et à la fin d'un enregistrement,
-  d'un clip ou d'un repère. Sons de confirmation réglables et désactivables (Réglages → Son), faits avec une basse slappée
-  qui « parle ». Quand un clip instantané est écrit, le bandeau
+  d'un clip ou d'un repère. Sons de confirmation réglables et désactivables (Réglages → Son), deux notes de bois
+  feutrées, sans attaque brusque. Quand un clip instantané est écrit, le bandeau
   « Clip prêt » reste 8 s avec **Ouvrir** (dans l'éditeur), **Copier pour Discord** et **Supprimer** (vers Supprimés
   récemment) ; pendant ces 8 s il prend les clics de la souris à son emplacement.
 - **Solidité** : Matroska reste lisible même coupé net ; repères sauvegardés au fil de l'eau ; au démarrage,
@@ -77,6 +77,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 - **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (d'abord les sessions de Supprimés récemment,
   puis les plus vieilles) ; clips envoyés dans Supprimés récemment après N jours (désactivé par défaut).
   Les favoris ne sont jamais touchés. Une vidéo restaurée repart pour la durée complète.
+- Poids de chaque vidéo en grand sous sa vignette, avec une barre comparée à la plus lourde de la liste.
 - Réglages en six onglets (Enregistrement, Son, Clips et raccourcis, Jeux, Stockage, Système), enregistrés à chaque changement. Raccourcis au clavier (lettres selon sa disposition, AZERTY compris) ou à la souris (molette, boutons latéraux), avec retour à la touche d'origine. Qualité : Max, Haute, Équilibrée ou Légère (22, 28, 34, 40 pour l'encodeur). Fermer la fenêtre la **détruit** : Clippy retombe à ~27 Mo dans la
   zone de notification.
 - **Icône** blanche en veille, rouge pendant l'enregistrement (zone de notification, barre des tâches et logo de la fenêtre).

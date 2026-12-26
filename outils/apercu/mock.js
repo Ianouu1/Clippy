@@ -70,8 +70,8 @@ if (MODE0 === 'session-vide') later(() => { go('sessions'); later(() => document
 if (MODE0 === 'session-menu') later(() => { go('sessions'); later(() => { const r = document.querySelectorAll('.s')[1].getBoundingClientRect(); document.querySelectorAll('.s')[1].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 40, clientY: r.top + 20 })); }, 100); });
 if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
 if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });
-if (MODE0 === 'trash') later(() => document.querySelector('[data-trash]').click());
-if (MODE0 === 'purge') later(() => { document.querySelector('[data-trash]').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });
+if (MODE0 === 'trash') later(() => document.getElementById('to-trash').click());
+if (MODE0 === 'purge') later(() => { document.getElementById('to-trash').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });
 // Pistes séparées : session à 4 sources ouverte depuis le volet ; pistes2 = dépliées.
 if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => { document.querySelectorAll('.s[data-open]')[1]?.click(); }, 100); }); }
 // Le retour depuis une session montre la grille.

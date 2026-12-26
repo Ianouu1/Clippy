@@ -15,7 +15,6 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 
 - Lettres : `keyCode`, pas `e.code`, qui donnait la touche QWERTY alors que `RegisterHotKey` attend celle de la disposition du clavier.
 - Souris (`Souris3` molette, `Souris4` / `Souris5` latéraux) : `RegisterHotKey` ne les connaît pas. `win::mouse_loop` lit les boutons toutes les 10 ms, seulement si l'un d'eux est assigné, et envoie le même `WM_HOTKEY`. Le bouton garde son effet dans le jeu ou le navigateur. Pas de hook : il passerait sur chaque mouvement de souris.
-- À faire, demandé par l'utilisateur : un son de début plus doux, l'actuel le fait sursauter.
 
 ## Menu en jeu (26/12/2026)
 
@@ -41,7 +40,8 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 
 ## Sons (25/12/2026)
 
-- Les bips synthétisés faisaient « trop IA ». `outils/sons/sons.py` monte trois familles à partir de prises Zenology (repitchées, retournées, découpées) : `gosier` (installée, choix de l'utilisateur), `soufflet`, `lame`. Écoute : `outils/sons/ecoute <famille>.wav` (début, repère, fin, erreur). Changer : `wav()` dans `win.rs`. Volume : réglage `soundVolume`, 50 = fichiers tels quels, appliqué par `at_volume`.
+- Les bips synthétisés faisaient « trop IA ». `outils/sons/sons.py` monte trois familles à partir de prises Zenology (repitchées, retournées, découpées) : `gosier` (choisie le 25/12, faisait sursauter : attaque instantanée, glissés), `soufflet`, `lame`. Écoute : `outils/sons/ecoute <famille>.wav` (début, repère, fin, erreur). Changer : `wav()` dans `win.rs`. Volume : réglage `soundVolume`, 50 = fichiers tels quels, appliqué par `at_volume`.
+- Depuis le 26/12/2026, trois familles douces : `feutre` (installée, pas encore jugée par l'utilisateur), `harpe`, `boite`. Entrée en fondu de 25 à 30 ms, notes fixes, passe-bas à 3,5 kHz, 3 dB de moins.
 - Pas de samples tirés de morceaux existants : le dépôt est sur GitHub. `prises/` et les écoutes restent hors de Git, Zenology les refait.
 
 ## Douze risques corrigés (25/12/2026)

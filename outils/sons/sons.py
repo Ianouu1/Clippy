@@ -1,10 +1,10 @@
-"""Sons de Clippy, montés à partir d'instruments de Zenology (skill zenology-sons) repitchés, retournés et découpés : trois familles au choix.
+"""Sons de Clippy, montés à partir d'instruments de Zenology (skill zenology-sons) repitchés, retournés et découpés : trois familles douces, trois plus vives.
 Usage : ~/.zenology/venv/Scripts/python.exe outils/sons/sons.py      (Zenology ouvert la première fois seulement, prises gardées dans prises/)
-Chaque famille : debut, fin, repere, erreur. Courts, secs, attaque immédiate : ils passent par-dessus un jeu."""
+Chaque famille : debut, fin, repere, erreur. Les douces (feutre, harpe, boite) entrent en fondu : les autres font sursauter."""
 import sys
 from pathlib import Path
 import numpy as np
-from pedalboard import Compressor, HighpassFilter, Reverb
+from pedalboard import Compressor, HighpassFilter, LowpassFilter, Reverb
 from scipy.io import wavfile
 from scipy.signal import lfilter
 sys.path.insert(0, str(Path.home() / ".claude/skills/zenology-sons/scripts"))
@@ -75,25 +75,59 @@ def gosier():
                 repere=monte((gorge(B(57, .15, ((0, 8), (.05, 15), (.15, 17))), [(0, "e"), (.05, "i"), (.15, "i")]), 0, 0), (G(.16, 5, 17), .02, -4), (coup("Koto", (86,), .2, tombe=.14), .04, -7)),
                 erreur=monte((gorge(B(43, .11, ((0, 2), (.11, 0))), [(0, "o"), (.11, "u")]), 0, 0), (gorge(B(43, .2, ((0, 0), (.2, -6))), [(0, "o"), (.2, "u")]), .15, 0), (clic(43), 0, -8), (clic(43), .15, -8)))
 
+def note(preset, n, duree, entre=.03):
+    """Note douce : entrée arrondie en `entre` secondes, puis extinction régulière, sans claquement."""
+    x = prise(preset, n, v=80); x = x[:, :int(duree * SR)]; t = np.arange(x.shape[1]) / SR
+    return x * np.sin(np.minimum(1, t / entre) * np.pi / 2) ** 2 * np.cos(t / t[-1] * np.pi / 2) ** 2
+
+def feutre():
+    """Deux lames de bois feutrées sur une nappe : une quinte qui monte au début, la même qui redescend à la fin."""
+    M = lambda n, d=.6: note("Pop SynthMallet", n, d)
+    fond = lambda n: note("Soft Saw Pad", n, .85, .25)
+    return dict(debut=monte((M(65), 0, -3), (M(72, .75), .16, 0), (fond(53), 0, -14), (fond(60), 0, -16)),
+                fin=monte((M(72), 0, -2), (M(65, .75), .16, 0), (fond(53), 0, -14)),
+                repere=monte((M(77, .4), 0, 0),),
+                erreur=monte((M(60, .3), 0, 0), (M(57, .5), .2, 0)))
+
+def harpe():
+    """Trois notes de harpe égrenées, vers le haut puis vers le bas."""
+    H = lambda n, d=.7: note("AX Harp", n, d, .025)
+    return dict(debut=monte((H(62), 0, -3), (H(66), .1, -2), (H(69, .8), .2, 0)),
+                fin=monte((H(69), 0, -2), (H(66), .1, -2), (H(62, .8), .2, 0)),
+                repere=monte((H(74, .45), 0, 0), (H(69, .4), 0, -8)),
+                erreur=monte((H(62, .35), 0, 0), (H(58, .55), .2, 0)))
+
+def boite():
+    """Une boîte à musique jouée une octave trop bas, avec une bulle derrière."""
+    B = lambda n, d=.65: note("Music Box", n, d, .025)
+    G = lambda n: note("Bubble", n, .2, .03)
+    return dict(debut=monte((B(67), 0, -2), (B(71, .8), .18, 0), (G(60), 0, -12)),
+                fin=monte((B(71), 0, -2), (B(67, .8), .18, 0), (G(55), .18, -12)),
+                repere=monte((B(74, .45), 0, 0), (G(67), 0, -12)),
+                erreur=monte((B(62, .35), 0, 0), (B(59, .55), .2, 0)))
+
+DOUX = (feutre, harpe, boite)
+
 def volume(x):
     """Volume perçu en dB : pondération K (celle des LUFS), 400 ms les plus fortes."""
     m = np.pad(x.mean(0), (0, SR // 2)); m = lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, .73248077421585], m)
     return 10 * np.log10(np.convolve(lfilter([1, -2, 1], [1, -1.99004745483398, .99007225036621], m) ** 2, np.ones(19200) / 19200).max())
 
-def ecrit(f, x, niveau):
-    """Petite pièce autour, puis même volume perçu pour tous."""
+def ecrit(f, x, niveau, doux=False):
+    """Petite pièce autour, puis même volume perçu pour tous. doux : aigus rabotés."""
+    if doux: x = effets(x, LowpassFilter(3500), LowpassFilter(3500))
     x = effets(x, HighpassFilter(90), Compressor(-16, 3, 2, 60), Reverb(room_size=.12, wet_level=.07, dry_level=.93), queue=.12)
     x = x * 10 ** ((niveau - volume(x)) / 20); assert np.abs(x).max() < .7, f
     x = x[:, :np.flatnonzero(np.abs(x).max(0) > 1e-3)[-1] + 1]; k = min(480, x.shape[1]); x[:, -k:] *= np.linspace(1, 0, k)
-    assert np.isfinite(x).all() and .08 < x.shape[1] / SR < .9, (f, x.shape)
+    assert np.isfinite(x).all() and .08 < x.shape[1] / SR < 1.3, (f, x.shape)
     f.parent.mkdir(exist_ok=True); wavfile.write(f, SR, (x.T * 32767).astype(np.int16)); return x
 
 # Les anciens bips étaient à -22 (repère -24) : à volume mesuré égal, ces sons plus riches paraissent bien plus forts (avis de l'utilisateur), d'où 11 dB de moins (6 ne suffisaient pas).
 if __name__ == "__main__":
-    for famille in (soufflet, lame, gosier):
+    for famille in (*DOUX, soufflet, lame, gosier):
         suite = []
         for nom, x in famille().items():
-            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, -35 if nom == "repere" else -33); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
+            y = ecrit(ICI / famille.__name__ / f"{nom}.wav", x, (-35 if nom == "repere" else -33) - 3 * (famille in DOUX), famille in DOUX); m = y.mean(0); suite.append(np.pad(y, ((0, 0), (0, int(.7 * SR)))))
             s = np.abs(np.fft.rfft(m)) ** 2; h = np.fft.rfftfreq(len(m), 1 / SR); part = lambda a, b: s[(h >= a) & (h < b)].sum() / s.sum()
             print(f"{famille.__name__:10} {nom:7} {len(m) / SR:.2f} s  crête {20 * np.log10(np.abs(m).max()):5.1f} dB  attaque {np.argmax(np.abs(m) > .3 * np.abs(m).max()) / 48:4.0f} ms  <300 {part(0, 300):.0%}  300-2k {part(300, 2000):.0%}  >2k {part(2000, 24000):.0%}")
         wavfile.write(ICI / f"ecoute {famille.__name__}.wav", SR, (np.concatenate([suite[k] for k in (0, 2, 1, 3)], 1).T * 32767).astype(np.int16))      # début, repère, fin, erreur
