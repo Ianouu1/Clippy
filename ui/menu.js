@@ -1,8 +1,16 @@
 // Menu en jeu : l'état arrive de menu.rs à chaque ouverture.
 const { invoke } = window.__TAURI__.core;
 const $ = s => document.querySelector(s);
-const act = (action, id = 0) => invoke('menu_action', { action, id });
-let clock = 0, round = 0, opened = 0;
+let clock = 0, round = 0, opened = 0, leaving = false;
+// Le cadre et le fond s'effacent ensemble, puis la fenêtre se cache. `round` : plus d'horloge ni d'aperçus à charger.
+function act(action, id = 0) {
+  if (leaving) return;
+  leaving = true;
+  round++;
+  clearInterval(clock);
+  document.body.className = 'out';
+  setTimeout(() => invoke('menu_action', { action, id }), 150);
+}
 
 const hms = t => [t / 3600, t / 60 % 60, t % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
 
@@ -54,7 +62,10 @@ async function backdrop(mine) {
 window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, recordKey } }) => {
   opened = Date.now();
   const mine = ++round, on = status.recording;
-  clear();
+  leaving = false;
+  document.body.className = '';
+  $('#back').className = '';
+  $('#back').replaceChildren();
   backdrop(mine);
   $('#on').hidden = !on;
   $('#off').hidden = on;
@@ -78,9 +89,8 @@ window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, rec
   sources(mine);
 });
 
-const clear = () => { $('#back').className = ''; $('#back').replaceChildren(); };
-// Fermé : plus d'horloge, de fond ni d'aperçus à charger.
-addEventListener('blur', () => { round++; clearInterval(clock); clear(); });
+window.__TAURI__.event.listen('menu-close', () => act('close'));
+addEventListener('blur', () => act('hide'));
 addEventListener('keydown', e => { if (e.key === 'Escape') act('close'); });
 document.addEventListener('click', e => {
   if (Date.now() - opened < 350) return; // clic donné au jeu au moment d'ouvrir

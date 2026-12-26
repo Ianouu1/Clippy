@@ -1,5 +1,6 @@
 /* Menu en jeu : boutons et cartes de style.css, seule la mise en page change. */
 body { display: block; background: none; }
+body.out { opacity: 0; transition: opacity .14s ease-out; }
 #back { position: fixed; inset: 0; background: #00000059; opacity: 0; }
 #back.in { opacity: 1; transition: opacity .12s; }
 #back img { display: block; width: 100%; height: 100%; filter: blur(4px) brightness(.65); }

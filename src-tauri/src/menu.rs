@@ -5,11 +5,12 @@ use crate::win;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowLongPtrW, IsIconic, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_NOACTIVATE, SWP_NOSIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW,
+    SWP_NOACTIVATE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 /// Fenêtre à qui rendre le focus.
@@ -38,24 +39,23 @@ pub fn create(app: &AppHandle) {
         .visible(false)
         .transparent(true)
         .build();
-    let Ok(w) = built else { return };
+    if built.is_err() {
+        return;
+    }
     if let Some((_, h)) = window(app) {
         crate::overlay::hide_from_capture(h);
+        // Sans l'animation de Windows à l'ouverture et à la fermeture : `menu.js` fait son propre fondu.
+        let off = windows::core::BOOL::from(true);
+        let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const _ as *const _, size_of_val(&off) as u32) };
     }
-    let me = w.clone();
-    w.on_window_event(move |e| {
-        // Alt+Tab ou clic sur un autre écran : l’autre fenêtre a déjà le focus, il suffit de s'effacer.
-        if let WindowEvent::Focused(false) = e {
-            let _ = me.hide();
-        }
-    });
 }
 
 /// Touche du menu : l'ouvre sur l'écran de la fenêtre active, ou le ferme.
 pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) {
     let Some((w, h)) = window(app) else { return };
     if w.is_visible().unwrap_or(false) {
-        return close(app);
+        let _ = app.emit_to("menu", "menu-close", ()); // le fondu d'abord, puis `menu_action`
+        return;
     }
     let front = unsafe { GetForegroundWindow() };
     let Some(mon) = win::window_monitor(front.0 as isize).or_else(|| win::screens().first().map(|s| s.rect)) else { return };
@@ -88,7 +88,6 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) {
 
 /// Rend le focus au jeu, puis s'efface (dans cet ordre : seule la fenêtre active a le droit de le donner).
 fn close(app: &AppHandle) {
-    let Some((w, _)) = window(app) else { return };
     let back = HWND(BACK.load(Ordering::Relaxed) as *mut _);
     unsafe {
         if IsIconic(back).as_bool() {
@@ -96,7 +95,13 @@ fn close(app: &AppHandle) {
         }
         let _ = SetForegroundWindow(back);
     }
+    hide(app);
+}
+
+fn hide(app: &AppHandle) {
+    let Some((w, h)) = window(app) else { return };
     let _ = w.hide();
+    let _ = unsafe { ShowWindow(h, SW_HIDE) }; // ouverte sans focus (tests), Tauri la croit déjà cachée
 }
 
 #[tauri::command]
@@ -107,6 +112,9 @@ pub fn menu_backdrop() -> tauri::ipc::Response {
 /// Bouton du menu : il se ferme d'abord, l'action vise alors le jeu revenu au premier plan.
 #[tauri::command(async)]
 pub fn menu_action(app: AppHandle, sh: tauri::State<Arc<Shared>>, action: String, id: i64) {
+    if action == "hide" {
+        return hide(&app); // une autre fenêtre a déjà pris le focus
+    }
     close(&app);
     if action == "close" {
         return;
