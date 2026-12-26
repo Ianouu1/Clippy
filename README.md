@@ -12,7 +12,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   jeux à mettre à jour. Liste blanche pour un jeu qui échapperait à tout ça (jokers acceptés : `*GTAProcess.exe`).
 - **Ou au choix** : la flèche à côté d'« Enregistrer » liste les écrans et les fenêtres ouvertes (même réduites),
   avec un aperçu en direct de chacun.
-- **Menu en jeu** (F7, réglable) : s'ouvre par-dessus le jeu, sur son écran. Pendant un enregistrement, « Poser un repère »
+- **Menu en jeu** (F7, réglable) : s'ouvre par-dessus le jeu, flouté et assombri derrière. Pendant un enregistrement, « Poser un repère »
   et « Arrêter » ; sinon, enregistrer le jeu ou choisir un écran ou une fenêtre. F7, Échap ou un clic à côté le ferme et
   rend la main au jeu. Il n'apparaît pas dans les vidéos.
 - **Capture** par `ffmpeg` : `ddagrab` pour un écran, `gfxcapture` pour une fenêtre, suivie jusqu'au bout :

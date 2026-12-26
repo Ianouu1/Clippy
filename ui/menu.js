@@ -39,9 +39,23 @@ async function sources(mine) {
   }
 }
 
+async function backdrop(mine) {
+  const img = new Image();
+  img.src = URL.createObjectURL(new Blob([await invoke('menu_backdrop')], { type: 'image/bmp' }));
+  // Capture ratée : le voile sombre reste, sans flou.
+  const ok = await img.decode().then(() => true, () => false);
+  if (mine === round) {
+    $('#back').replaceChildren(...ok ? [img] : []);
+    $('#back').className = 'in';
+  }
+  URL.revokeObjectURL(img.src);
+}
+
 window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, recordKey } }) => {
   opened = Date.now();
   const mine = ++round, on = status.recording;
+  clear();
+  backdrop(mine);
   $('#on').hidden = !on;
   $('#off').hidden = on;
   clearInterval(clock);
@@ -64,11 +78,13 @@ window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, rec
   sources(mine);
 });
 
-// Fermé : plus d'horloge ni d'aperçus à charger.
-addEventListener('blur', () => { round++; clearInterval(clock); });
+const clear = () => { $('#back').className = ''; $('#back').replaceChildren(); };
+// Fermé : plus d'horloge, de fond ni d'aperçus à charger.
+addEventListener('blur', () => { round++; clearInterval(clock); clear(); });
 addEventListener('keydown', e => { if (e.key === 'Escape') act('close'); });
 document.addEventListener('click', e => {
   if (Date.now() - opened < 350) return; // clic donné au jeu au moment d'ouvrir
   const b = e.target.closest('[data-act]');
   if (b) act(b.dataset.act, Number(b.dataset.id || 0));
+  else if (!e.target.closest('main')) act('close');
 });

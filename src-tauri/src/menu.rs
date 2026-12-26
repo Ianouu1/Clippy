@@ -9,14 +9,15 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindo
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowLongPtrW, IsIconic, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_NOACTIVATE, SWP_NOSIZE, SW_RESTORE, WS_EX_TOOLWINDOW,
+    SWP_NOACTIVATE, SWP_NOSIZE, SW_RESTORE, SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
-const IDLE: (f64, f64) = (700.0, 480.0);
-const RECORDING: (f64, f64) = (420.0, 124.0);
 /// Fenêtre à qui rendre le focus.
 static BACK: AtomicIsize = AtomicIsize::new(0);
 static MON: Mutex<RECT> = Mutex::new(RECT { left: 0, top: 0, right: 0, bottom: 0 });
+/// L'écran juste avant l'ouverture (BMP), flouté et assombri derrière le menu.
+// shortcut: image figée, le jeu ne bouge plus derrière le menu ; à revoir si on y reste longtemps.
+static BACKDROP: Mutex<Vec<u8>> = Mutex::new(vec![]);
 
 fn window(app: &AppHandle) -> Option<(WebviewWindow, HWND)> {
     let w = app.get_webview_window("menu")?;
@@ -35,8 +36,7 @@ pub fn create(app: &AppHandle) {
         .resizable(false)
         .focused(false)
         .visible(false)
-        .background_color(tauri::window::Color(22, 23, 25, 255))
-        .inner_size(IDLE.0, IDLE.1)
+        .transparent(true)
         .build();
     let Ok(w) = built else { return };
     if let Some((_, h)) = window(app) {
@@ -44,7 +44,7 @@ pub fn create(app: &AppHandle) {
     }
     let me = w.clone();
     w.on_window_event(move |e| {
-        // Clic à côté : la fenêtre cliquée a déjà le focus, il suffit de s'effacer.
+        // Alt+Tab ou clic sur un autre écran : l’autre fenêtre a déjà le focus, il suffit de s'effacer.
         if let WindowEvent::Focused(false) = e {
             let _ = me.hide();
         }
@@ -59,20 +59,24 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) {
     }
     let front = unsafe { GetForegroundWindow() };
     let Some(mon) = win::window_monitor(front.0 as isize).or_else(|| win::screens().first().map(|s| s.rect)) else { return };
+    // Tests : CLIPPY_NOFOCUS=1 l'ouvre sur le dernier écran sans prendre le focus.
+    let quiet = cfg!(debug_assertions) && std::env::var_os("CLIPPY_NOFOCUS").is_some();
+    let mon = if quiet { win::screens().last().map_or(mon, |s| s.rect) } else { mon };
     BACK.store(front.0 as isize, Ordering::Relaxed);
     *MON.lock().unwrap() = mon;
     let (cfg, status) = (sh.cfg(), sh.status());
-    let recording = sh.recording_path().is_some();
     let game = win::describe(front).filter(|f| win::is_game(f, &cfg)).map(|f| recorder::game_name(&f.exe));
+    // Moitié de la taille : sous le flou, la différence ne se voit pas.
+    *BACKDROP.lock().unwrap() = win::thumbnail(0, mon, (mon.right - mon.left) / 2).unwrap_or_default();
     let _ = app.emit_to("menu", "menu", serde_json::json!({ "status": status, "game": game, "markerKey": cfg.marker_hotkey, "recordKey": cfg.record_hotkey }));
     unsafe {
-        // D'abord sur le bon écran : son échelle décide ensuite de la taille.
+        // D'abord sur le bon écran : une échelle différente y change la taille.
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.left, mon.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-        let scale = w.scale_factor().unwrap_or(1.0);
-        let (lw, lh) = if recording { RECORDING } else { IDLE };
-        let (pw, ph) = ((lw * scale) as i32, (lh * scale) as i32);
-        let (x, y) = (mon.left + (mon.right - mon.left - pw) / 2, mon.top + (mon.bottom - mon.top - ph) / 2);
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), x, y, pw, ph, SWP_NOACTIVATE);
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.left, mon.top, mon.right - mon.left, mon.bottom - mon.top, SWP_NOACTIVATE);
+        if quiet {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            return;
+        }
         let _ = w.show();
         // Après `show`, qui réécrit les styles : absent d'Alt+Tab.
         SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | WS_EX_TOOLWINDOW.0 as isize);
@@ -93,6 +97,11 @@ fn close(app: &AppHandle) {
         let _ = SetForegroundWindow(back);
     }
     let _ = w.hide();
+}
+
+#[tauri::command]
+pub fn menu_backdrop() -> tauri::ipc::Response {
+    tauri::ipc::Response::new(std::mem::take(&mut *BACKDROP.lock().unwrap()))
 }
 
 /// Bouton du menu : il se ferme d'abord, l'action vise alors le jeu revenu au premier plan.
