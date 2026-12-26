@@ -553,7 +553,7 @@ pub enum Sound {
     Error,
 }
 
-/// Fabriqués par `outils/sons/sons.py` ; changer de famille : remplacer `bebe` par `hoquet` ou `choeur` (petites voix), `velours`, `murmure`, `ronron`, `feutre`, `harpe` ou `boite` (doux), `gosier`, `soufflet` ou `lame` (vifs).
+/// Fabriqués par `outils/sons/sons.py`.
 fn wav(s: Sound) -> &'static [u8] {
     match s {
         Sound::Start => include_bytes!("../../outils/sons/bebe/debut.wav"),

@@ -40,9 +40,8 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 
 ## Sons (25/12/2026)
 
-- Les bips synthétisés faisaient « trop IA ». `outils/sons/sons.py` monte trois familles à partir de prises Zenology (repitchées, retournées, découpées) : `gosier` (choisie le 25/12, faisait sursauter : attaque instantanée, glissés), `soufflet`, `lame`. Écoute : `outils/sons/ecoute <famille>.wav` (début, repère, fin, erreur). Changer : `wav()` dans `win.rs`. Volume : réglage `soundVolume`, 50 = fichiers tels quels, appliqué par `at_volume`.
-- Depuis le 26/12/2026, des familles douces. L'utilisateur aime l'idée de `gosier` mais la veut moins agressive : `velours` met sa voix 7 dB derrière du bois et une nappe, `murmure` la garde seule, `ronron` la fait dire par une nappe ; sans rapport avec elle : `feutre`, `harpe`, `boite`. Entrée en fondu de 25 à 90 ms, glissés lents ou aucun, passe-bas à 3,5 kHz, 3 dB de moins.
-- Ces familles douces sont refusées : « pas assez démarquant ». Il aime `gosier`, qui fait seulement peur. D'où les petits gosiers : même voix nette, une octave plus haut, gorge plus petite, attaque de 12 ms. `bebe` (installée, choix de l'utilisateur le 26/12), `hoquet` (trois syllabes en escalier), `choeur` (trois voix qui s'ouvrent en accord majeur).
+- Les bips synthétisés faisaient « trop IA ». `outils/sons/sons.py` fabrique les quatre sons (`outils/sons/bebe/`) à partir de prises Zenology : une basse slappée qui parle d'une petite voix, choix de l'utilisateur le 26/12/2026. Écoute : `outils/sons/ecoute bebe.wav` (début, repère, fin, erreur). Volume : réglage `soundVolume`, 50 = fichiers tels quels, appliqué par `at_volume`.
+- Déjà refusés, supprimés (dans Git jusqu'à `e58a88c`) : `gosier`, la même voix en grave et sans fondu, qui faisait peur ; ses versions trop adoucies et des notes de bois ou de harpe, « pas assez démarquant ».
 - Pas de samples tirés de morceaux existants : le dépôt est sur GitHub. `prises/` et les écoutes restent hors de Git, Zenology les refait.
 
 ## Douze risques corrigés (25/12/2026)
