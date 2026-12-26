@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod media;
+mod menu;
 mod overlay;
 mod recorder;
 mod win;
@@ -510,7 +511,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, taken_keys, test_sound, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -545,6 +546,7 @@ fn main() {
                 let _ = hi.run_on_main_thread(move || set_icons(&app, rec));
             });
             overlay::create(&h);
+            menu::create(&h);
             recorder::warm_up(shared.cfg());
             recorder::spawn(h.clone(), shared.clone());
             let hu = h.clone();

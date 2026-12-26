@@ -11,6 +11,14 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - **Compiler, installer, relancer :** `outils/maj.ps1` fait tout (pull GitHub, `cargo tauri build --no-bundle` ~25 s grâce au LTO léger, exe copié dans `dist/` hors git et par-dessus l'installé ; installeur `/S` seulement s'il n'est pas encore installé ; relance de `%LOCALAPPDATA%\Clippy\clippy.exe`, la copie qui tourne au quotidien). Bouton « Mettre à jour » dans Réglages → Système ; Clippy le lance aussi tout seul toutes les 2 min s'il est au repos et que le code local ou GitHub est plus récent que lui (`auto_update` dans `main.rs`, une tentative par version, notée dans `%APPDATA%\Clippy\maj-tentee.txt`). Sur le PC de jeu, le lancer depuis l'app Claude a installé au bon endroit ; sur le portable, passer par `run_in_terminal` (voir ligne suivante).
 - **Après chaque changement : réinstaller ET relancer Clippy**, l'utilisateur le veut systématiquement : `clippy.exe --update` (voir `CLAUDE.md`). Depuis l'app Claude, lancer l'installeur dans le terminal de l'utilisateur (`run_in_terminal`) : un process lancé par Claude voit un `%LOCALAPPDATA%` virtualisé, et l'installation atterrirait dans le dossier privé de l'app Claude au lieu du vrai `%LOCALAPPDATA%\Clippy`.
 
+## Menu en jeu (26/12/2026)
+
+- `menu.rs` + `ui/menu.*` : fenêtre créée cachée au lancement, ouverte par `menuHotkey` (F7). Elle prend le focus, sinon le jeu garde la souris ; `close` le rend au jeu avant de se cacher, et `menu_action` attend 200 ms pour que `toggle` et `record_source` visent le jeu et pas Clippy.
+- Invisible dans les vidéos : `overlay::hide_from_capture`, commun avec le bandeau. Vérifié avec `ddagrab` sur la vraie fenêtre, avec et sans l'exclusion.
+- Les clics des 350 premières millisecondes sont ignorés : en jeu, le curseur est souvent au milieu de l'écran, donc sur le menu.
+- Vérifié par-dessus Roblox en fenêtre agrandie (ouvrir, repère, Échap, arrêter). **Pas testé** : par-dessus un jeu en plein écran. En plein écran exclusif, perdre le focus peut réduire le jeu ; `close` le rouvre.
+- Pour essayer sans toucher au Clippy installé : exe compilé avec un autre `identifier` (`TAURI_CONFIG`), autres `APPDATA` / `LOCALAPPDATA`, faux `reg.exe` à côté.
+
 ## Jeux en fenêtre (26/12/2026)
 
 - Roblox en fenêtre agrandie n'était jamais enregistré : seul le plein écran comptait. `win::known_game` lit maintenant `HKCU\System\GameConfigStore\Children` (`MatchedExeFullPath`, la liste de jeux de Windows), puis regarde le dossier (`in_game_folder`). `not_a_game` écarte clients, lanceurs et outils ; les fenêtres Java classiques (`SunAwt…`) aussi, car Windows compte le `java.exe` de Minecraft comme un jeu.

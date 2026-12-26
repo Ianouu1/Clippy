@@ -1,0 +1,13 @@
+/* Menu en jeu : boutons et cartes de style.css, seule la mise en page change. */
+body { display: block; border: 1px solid var(--line2); }
+main { height: 100%; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.mh { display: flex; align-items: center; gap: 10px; }
+.mh h1 { flex: 1; font-size: 16px; }
+.mh .mono { font-size: 14px; }
+.live { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
+.acts2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.acts2 .btn { padding: 10px 12px; }
+.acts2 kbd { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: 12px var(--mono); opacity: .75; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.src-list { max-height: none; }
+.src-img img:not([src]) { visibility: hidden; }

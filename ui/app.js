@@ -472,7 +472,7 @@ $('#src-dlg').addEventListener('click', async e => {
 
 const showHint = () => {
   const c = S.cfg || {};
-  $('#rec').title = $('#hint').textContent = [['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]
+  $('#rec').title = $('#hint').textContent = [['menuHotkey', 'menu'], ['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]
     .filter(([k]) => c[k]).map(([k, l]) => `${c[k]} : ${l}`).join(' · ');
 };
 

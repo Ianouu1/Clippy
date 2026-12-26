@@ -610,13 +610,14 @@ pub const HOTKEY_MARKER: i32 = 1;
 pub const HOTKEY_CLIP: i32 = 2;
 pub const HOTKEY_RECORD: i32 = 3;
 pub const HOTKEY_CLIP_END: i32 = 4;
+pub const HOTKEY_MENU: i32 = 5;
 
 /// Fil des raccourcis globaux, relus à chaque WM_APP. `taken` reçoit ceux que Windows refuse (déjà pris par un autre logiciel).
-pub fn hotkey_loop(keys: impl Fn() -> [String; 4], on_hotkey: impl Fn(i32), taken: impl Fn(Vec<String>), thread_id: &std::sync::atomic::AtomicU32) {
+pub fn hotkey_loop(keys: impl Fn() -> [String; 5], on_hotkey: impl Fn(i32), taken: impl Fn(Vec<String>), thread_id: &std::sync::atomic::AtomicU32) {
     unsafe {
         thread_id.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
         let register = || {
-            let ids = [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END];
+            let ids = [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END, HOTKEY_MENU];
             // Tous rendus d'abord : deux touches échangées entre elles se gêneraient.
             for id in ids {
                 let _ = UnregisterHotKey(None, id);

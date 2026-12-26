@@ -24,6 +24,14 @@ fn hwnd(app: &AppHandle) -> Option<(HWND, f64)> {
     Some((HWND(w.hwnd().ok()?.0), w.scale_factor().unwrap_or(1.0)))
 }
 
+/// Exclut une fenêtre de toute capture d'écran.
+/// Tests : CLIPPY_OVERLAY_CAPTURE=1 la laisse visible dans les captures pour vérifier son rendu.
+pub fn hide_from_capture(h: HWND) {
+    if !(cfg!(debug_assertions) && std::env::var_os("CLIPPY_OVERLAY_CAPTURE").is_some()) {
+        let _ = unsafe { SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE) };
+    }
+}
+
 /// Créée une fois au lancement, hors de l'écran : la montrer = la déplacer, sans jamais l'activer.
 pub fn create(app: &AppHandle) {
     let built = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
@@ -39,12 +47,9 @@ pub fn create(app: &AppHandle) {
         .build();
     let Ok(w) = built else { return };
     let Some((h, _)) = hwnd(app) else { return };
-    unsafe {
+    {
         // Avant set_ignore_cursor_events : une fois la fenêtre « layered », Windows refuse l'exclusion (erreur 8).
-        // Tests : CLIPPY_OVERLAY_CAPTURE=1 la laisse visible dans les captures pour vérifier son rendu.
-        if !(cfg!(debug_assertions) && std::env::var_os("CLIPPY_OVERLAY_CAPTURE").is_some()) {
-            let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
-        }
+        hide_from_capture(h);
     }
     let _ = w.set_ignore_cursor_events(true);
     unsafe {
@@ -65,8 +70,8 @@ fn clickable(app: &AppHandle, h: HWND, on: bool) {
         // Tauri réécrit les styles étendus à chaque changement : on remet « jamais activée », et l'exclusion de la capture.
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         SetWindowLongPtrW(h, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
-        if on && !(cfg!(debug_assertions) && std::env::var_os("CLIPPY_OVERLAY_CAPTURE").is_some()) {
-            let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+        if on {
+            hide_from_capture(h);
         }
     }
 }

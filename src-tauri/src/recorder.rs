@@ -201,7 +201,7 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
         std::thread::spawn(move || {
             let keys = || {
                 let c = sh.cfg();
-                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey, c.clip_end_hotkey]
+                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey, c.clip_end_hotkey, c.menu_hotkey]
             };
             win::hotkey_loop(keys, |id| on_hotkey(&app, &sh, id), |k| hotkeys_taken(&app, &sh, k), &sh.hotkey_thread);
         });
@@ -346,7 +346,10 @@ fn tick(app: &AppHandle, sh: &Arc<Shared>, candidate: &mut Option<u32>) {
     }
 }
 
-fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
+pub fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
+    if id == win::HOTKEY_MENU {
+        return crate::menu::toggle(app, sh);
+    }
     let cfg = sh.cfg();
     if id == win::HOTKEY_RECORD {
         let _ = toggle(app, sh);
@@ -488,7 +491,7 @@ fn ring_dir(session: &Path) -> PathBuf {
     session.parent().unwrap_or(Path::new(".")).join(".clippy").join(ring_name(session))
 }
 
-fn game_name(exe: &str) -> String {
+pub fn game_name(exe: &str) -> String {
     // Crochets, apostrophe droite et % ont un sens dans les noms de fichiers donnés à ffmpeg : il refusait de démarrer.
     match media::clean_name(exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']', '%'], "").replace('\'', "’") {
         g if g.is_empty() => "Jeu".to_string(),

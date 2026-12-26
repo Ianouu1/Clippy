@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Menu Clippy</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="menu.css">
+<script src="menu.js" defer></script>
+</head>
+<body>
+<main id="on" hidden>
+  <div class="mh"><span class="live"></span><h1 id="game"></h1><span class="mono" id="time"></span></div>
+  <div class="acts2">
+    <button class="btn" data-act="marker">Poser un repère <kbd id="k-marker"></kbd></button>
+    <button class="btn danger" data-act="toggle">Arrêter <kbd id="k-record"></kbd></button>
+  </div>
+</main>
+<main id="off" hidden>
+  <button class="btn primary wide" id="start" data-act="toggle"></button>
+  <div class="scroll">
+    <h4>Écrans</h4><div class="src-list" id="screens"></div>
+    <h4>Fenêtres</h4><div class="src-list" id="windows"></div>
+  </div>
+</main>
+</body>
+</html>

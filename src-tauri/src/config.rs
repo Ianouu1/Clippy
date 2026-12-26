@@ -11,6 +11,8 @@ pub struct Config {
     /// Mode début/fin : touche de fin séparée ; vide = la touche de clip fait les deux.
     pub clip_end_hotkey: String,
     pub record_hotkey: String,
+    /// Ouvre le menu en jeu.
+    pub menu_hotkey: String,
     /// "last" : les dernières secondes ; "startstop" : 1er appui = début (avec pré-roll), 2e = fin.
     pub clip_mode: String,
     pub clip_before: f64,
@@ -45,6 +47,7 @@ impl Default for Config {
             clip_hotkey: "Alt+F8".into(),
             clip_end_hotkey: String::new(),
             record_hotkey: "Alt+F9".into(),
+            menu_hotkey: "F7".into(),
             clip_mode: "last".into(),
             clip_before: 30.0,
             clip_after: 5.0,
