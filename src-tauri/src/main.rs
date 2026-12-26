@@ -309,6 +309,11 @@ fn get_config(sh: Sh) -> Config {
     sh.cfg()
 }
 
+#[tauri::command]
+fn default_config() -> Config {
+    Config::default()
+}
+
 #[tauri::command(async)]
 fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
     let cfg = config.normalized();
@@ -511,7 +516,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, menu::menu_backdrop, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, default_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, menu::menu_backdrop, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

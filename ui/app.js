@@ -1420,6 +1420,7 @@ function fillForm(c) {
   }
   setQual(c.quality);
   showVol();
+  showDef();
 }
 
 const showVol = () => {
@@ -1451,7 +1452,8 @@ const showTaken = keys => {
   }
 };
 async function openSettings() {
-  const [cfg, mics] = await Promise.all([call('get_config'), call('list_mics')]);
+  const [cfg, mics, def] = await Promise.all([call('get_config'), call('list_mics'), call('default_config')]);
+  DEF = def || {};
   if (cfg) S.cfg = cfg;
   if (!S.cfg) return;
   const list = mics || [];
@@ -1468,7 +1470,23 @@ const showClipMode = () => {
   for (const el of F.querySelectorAll('.m-ss')) el.hidden = !ss;
   for (const el of F.querySelectorAll('.m-last')) el.hidden = ss;
 };
-for (const b of F.querySelectorAll('.hk-x')) b.addEventListener('click', () => { b.nextElementSibling.value = ''; saveCfg(); });
+for (const b of F.querySelectorAll('.hk-x')) {
+  b.addEventListener('click', () => { b.nextElementSibling.value = ''; saveCfg(); });
+  const r = document.createElement('button');
+  Object.assign(r, { type: 'button', className: 'btn flat icon hk-def', innerHTML: '<i>&#xE7A7;</i>' });
+  r.addEventListener('click', () => { const i = r.parentElement.querySelector('.hk'); i.value = DEF[i.name]; saveCfg(); });
+  b.before(r);
+}
+// Retour à la touche d'origine, proposé seulement si elle a changé.
+let DEF = {};
+const showDef = () => {
+  for (const r of F.querySelectorAll('.hk-def')) {
+    const i = r.parentElement.querySelector('.hk'), d = DEF[i.name];
+    r.hidden = !d || d === i.value;
+    r.title = `Remettre ${d}`;
+    r.setAttribute('aria-label', r.title);
+  }
+};
 
 async function saveCfg() {
   if (!S.cfg) return;
@@ -1499,15 +1517,30 @@ for (const inp of F.querySelectorAll('.hk')) {
     if (e.key === 'Tab') return;
     e.preventDefault();
     if (e.key === 'Escape') return inp.blur();
-    const m = /^(?:(F(\d{1,2}))|Key([A-Z])|Digit(\d)|Numpad(\d))$/.exec(e.code);
-    if (!m || (m[2] && (+m[2] < 1 || +m[2] > 24))) return;
-    if (m[5]) m[1] = 'Num' + m[5];
-    const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
-    inp.value = [...mods, m[1] || m[3] || m[4]].join('+');
-    inp.blur();
-    saveCfg();
+    // Lettres : keyCode suit la disposition du clavier (AZERTY…), comme Windows ; e.code donnerait la touche QWERTY.
+    const letter = e.keyCode >= 65 && e.keyCode <= 90 && String.fromCharCode(e.keyCode);
+    const m = /^(?:(F(?:[1-9]|1\d|2[0-4]))|Digit(\d)|Numpad(\d))$/.exec(e.code);
+    if (!letter && !m) return;
+    setKey(inp, e, letter || m[1] || m[2] || 'Num' + m[3]);
   });
 }
+function setKey(inp, e, key) {
+  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win'].filter(Boolean);
+  inp.value = [...mods, key].join('+');
+  inp.blur();
+  saveCfg();
+}
+// Molette et boutons latéraux de la souris, où que soit le curseur dans la fenêtre.
+let swallow = false;
+addEventListener('mousedown', e => {
+  const inp = document.activeElement, key = { 1: 'Souris3', 3: 'Souris4', 4: 'Souris5' }[e.button];
+  swallow = !!key && inp.classList.contains('hk');
+  if (!swallow) return;
+  e.preventDefault();
+  setKey(inp, e, key);
+}, true);
+// Le relâchement du même bouton ferait « page précédente ».
+addEventListener('mouseup', e => { if (swallow) { e.preventDefault(); swallow = false; } }, true);
 
 /* ---------- init ---------- */
 // Clic à côté d'une fenêtre de dialogue : la ferme, comme Échap (le fond compte comme la fenêtre elle-même, d'où le test de position).

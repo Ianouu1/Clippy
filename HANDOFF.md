@@ -11,6 +11,12 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - **Compiler, installer, relancer :** `outils/maj.ps1` fait tout (pull GitHub, `cargo tauri build --no-bundle` ~25 s grâce au LTO léger, exe copié dans `dist/` hors git et par-dessus l'installé ; installeur `/S` seulement s'il n'est pas encore installé ; relance de `%LOCALAPPDATA%\Clippy\clippy.exe`, la copie qui tourne au quotidien). Bouton « Mettre à jour » dans Réglages → Système ; Clippy le lance aussi tout seul toutes les 2 min s'il est au repos et que le code local ou GitHub est plus récent que lui (`auto_update` dans `main.rs`, une tentative par version, notée dans `%APPDATA%\Clippy\maj-tentee.txt`). Sur le PC de jeu, le lancer depuis l'app Claude a installé au bon endroit ; sur le portable, passer par `run_in_terminal` (voir ligne suivante).
 - **Après chaque changement : réinstaller ET relancer Clippy**, l'utilisateur le veut systématiquement : `clippy.exe --update` (voir `CLAUDE.md`). Depuis l'app Claude, lancer l'installeur dans le terminal de l'utilisateur (`run_in_terminal`) : un process lancé par Claude voit un `%LOCALAPPDATA%` virtualisé, et l'installation atterrirait dans le dossier privé de l'app Claude au lieu du vrai `%LOCALAPPDATA%\Clippy`.
 
+## Saisie des raccourcis (26/12/2026)
+
+- Lettres : `keyCode`, pas `e.code`, qui donnait la touche QWERTY alors que `RegisterHotKey` attend celle de la disposition du clavier.
+- Souris (`Souris3` molette, `Souris4` / `Souris5` latéraux) : `RegisterHotKey` ne les connaît pas. `win::mouse_loop` lit les boutons toutes les 10 ms, seulement si l'un d'eux est assigné, et envoie le même `WM_HOTKEY`. Le bouton garde son effet dans le jeu ou le navigateur. Pas de hook : il passerait sur chaque mouvement de souris.
+- À faire, demandé par l'utilisateur : un son de début plus doux, l'actuel le fait sursauter.
+
 ## Menu en jeu (26/12/2026)
 
 - `menu.rs` + `ui/menu.*` : fenêtre créée cachée au lancement, ouverte par `menuHotkey` (F7). Elle prend le focus, sinon le jeu garde la souris ; `close` le rend au jeu avant de se cacher, et `menu_action` attend 200 ms pour que `toggle` et `record_source` visent le jeu et pas Clippy.

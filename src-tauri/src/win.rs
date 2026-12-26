@@ -595,6 +595,9 @@ pub fn parse_hotkey(s: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
             "SHIFT" | "MAJ" => mods |= MOD_SHIFT,
             "WIN" => mods |= MOD_WIN,
             k if k.len() == 4 && k.starts_with("NUM") => vk = Some(0x60 + k[3..].parse::<u32>().ok()?), // pavé num (Verr Num actif)
+            "SOURIS3" => vk = Some(MOUSE[0] as u32), // molette
+            "SOURIS4" => vk = Some(MOUSE[1] as u32),
+            "SOURIS5" => vk = Some(MOUSE[2] as u32),
             k if k.len() > 1 && k.starts_with('F') => {
                 let n: u32 = k[1..].parse().ok().filter(|n| (1..=24).contains(n))?;
                 vk = Some(0x6F + n);
@@ -612,6 +615,39 @@ pub const HOTKEY_RECORD: i32 = 3;
 pub const HOTKEY_CLIP_END: i32 = 4;
 pub const HOTKEY_MENU: i32 = 5;
 
+/// Molette et boutons latéraux (VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2).
+const MOUSE: [i32; 3] = [4, 5, 6];
+/// Raccourcis à la souris (id, modificateurs, bouton), surveillés par `mouse_loop`.
+static MOUSE_KEYS: std::sync::Mutex<Vec<(i32, u32, i32)>> = std::sync::Mutex::new(vec![]);
+
+/// Windows n'a pas de raccourci global pour la souris : on lit ses boutons, seulement si l'un d'eux sert.
+/// Pas de « hook » : il passerait sur chaque mouvement de souris, donc dans le jeu.
+fn mouse_loop(thread_id: u32) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
+    let mut was = [true; 3];
+    loop {
+        let keys = MOUSE_KEYS.lock().unwrap().clone();
+        if keys.is_empty() {
+            was = [true; 3];
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            continue;
+        }
+        let mods = [(0x11, MOD_CONTROL), (0x12, MOD_ALT), (0x10, MOD_SHIFT), (0x5B, MOD_WIN)].iter().filter(|(vk, _)| down(*vk)).fold(0, |a, (_, m)| a | m.0);
+        for (vk, was) in MOUSE.into_iter().zip(&mut was) {
+            // Bit de poids faible : appuyé puis relâché entre deux lectures.
+            let now = unsafe { GetAsyncKeyState(vk) } as u16 & 0x8001 != 0;
+            if now && !*was {
+                for k in keys.iter().filter(|k| k.2 == vk && k.1 == mods) {
+                    let _ = unsafe { PostThreadMessageW(thread_id, WM_HOTKEY, WPARAM(k.0 as usize), LPARAM(0)) };
+                }
+            }
+            *was = now;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// Fil des raccourcis globaux, relus à chaque WM_APP. `taken` reçoit ceux que Windows refuse (déjà pris par un autre logiciel).
 pub fn hotkey_loop(keys: impl Fn() -> [String; 5], on_hotkey: impl Fn(i32), taken: impl Fn(Vec<String>), thread_id: &std::sync::atomic::AtomicU32) {
     unsafe {
@@ -622,10 +658,27 @@ pub fn hotkey_loop(keys: impl Fn() -> [String; 5], on_hotkey: impl Fn(i32), take
             for id in ids {
                 let _ = UnregisterHotKey(None, id);
             }
-            let ok = |id, k: &str| parse_hotkey(k).is_some_and(|(m, vk)| RegisterHotKey(None, id, m, vk).is_ok());
-            taken(ids.into_iter().zip(keys()).filter(|(id, k)| !k.is_empty() && !ok(*id, k)).map(|(_, k)| k).collect());
+            let mut mouse: Vec<(i32, u32, i32)> = vec![];
+            let mut ok = |id, k: &str| {
+                parse_hotkey(k).is_some_and(|(m, vk)| {
+                    let (mods, vk) = (m.0 & !MOD_NOREPEAT.0, vk as i32);
+                    if !MOUSE.contains(&vk) {
+                        return RegisterHotKey(None, id, m, vk as u32).is_ok();
+                    }
+                    let free = !mouse.iter().any(|k| (k.1, k.2) == (mods, vk));
+                    if free {
+                        mouse.push((id, mods, vk));
+                    }
+                    free
+                })
+            };
+            let refused = ids.into_iter().zip(keys()).filter(|(id, k)| !k.is_empty() && !ok(*id, k)).map(|(_, k)| k).collect();
+            *MOUSE_KEYS.lock().unwrap() = mouse;
+            taken(refused);
         };
         register();
+        let me = GetCurrentThreadId();
+        std::thread::spawn(move || mouse_loop(me));
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             match msg.message {
@@ -677,6 +730,8 @@ mod tests {
         assert_eq!(vk, 'K' as u32);
         assert_eq!(m, MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT);
         assert!(parse_hotkey("Alt+").is_none());
+        assert_eq!(parse_hotkey("Ctrl+Souris4").unwrap(), (MOD_NOREPEAT | MOD_CONTROL, 5));
+        assert!(parse_hotkey("Souris1").is_none(), "le clic gauche ne doit jamais être pris");
         assert!(parse_hotkey("F25").is_none());
         assert_eq!(parse_hotkey("Alt+Num2").unwrap(), (MOD_NOREPEAT | MOD_ALT, 0x62));
     }
