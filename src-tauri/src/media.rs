@@ -92,7 +92,9 @@ pub fn edit_meta(path: &Path, f: impl FnOnce(&mut Meta)) {
 }
 
 pub fn read_meta(path: &Path) -> Meta {
-    std::fs::read(side(path, "json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut m: Meta = std::fs::read(side(path, "json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    m.game = crate::recorder::nice_name(m.game);
+    m
 }
 
 fn ffmpeg(cfg: &Config) -> Command {

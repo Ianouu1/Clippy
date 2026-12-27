@@ -17,6 +17,7 @@ const sessions = [
   mk('vodka 2026-12-16 21-04', 'vodka', 30, 4354, 14.2e9, 't10.jpg', { markers: [700, 1850, 2290, 3100, 3800], recording: location.hash.slice(1) !== 'idle' }),
   mk('Valorant 2026-12-16 18-40', 'Valorant', 9000, 4320, 5.1e9, 't2.jpg', { markers: [600, 900, 2400, 3900], clipped: [[875, 905]], unclipped: 2, tracks: ['Tout', 'Jeu', 'Discord', 'Micro', 'Spotify', '', '', ''] }),
   { ...mk('vodka 2026-12-15 20-15', 'vodka', 80000, 13380, 15.8e9, 't40.jpg', { favorite: true, markers: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => i * 1300) }), modified: Math.round(now - 80000) },
+  ...['Roblox', 'Écran 1', 'Discord', 'Claude', 'Explorateur'].map((g, i) => mk(g + ' 2026-12-15 16-00', g, 100000 + i, 900, 1e9, 't20.jpg')),
   mk('vodka 2026-12-15 14-02', 'vodka', 110000, 2280, 2.7e9, 't50.jpg'),
 ];
 const trash = [
@@ -29,7 +30,7 @@ window.__TAURI__ = {
     // Éditeur : une vraie vidéo si elle existe, pour voir la bande d'images.
     convertFileSrc: p => /^(editor|pistes)/.test(location.hash.slice(1)) ? 'file:///C:/Users/moi/Videos/Clippy/Sessions/TEST.webm' : p,
     invoke: async (cmd, args) => ({
-      list_media: { clips, sessions, trash, covers: { vodka: 'jaquette.jpg' } },
+      list_media: { clips, sessions, trash, covers: { vodka: 'jaquette.jpg', Roblox: 'Roblox.ico', Discord: 'Discord.ico', Claude: 'Claude.ico', Explorateur: 'Explorateur.ico' } },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
       get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],

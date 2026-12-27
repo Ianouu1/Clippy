@@ -1,5 +1,6 @@
 //! Jaquettes : une image par jeu dans `Clippy\Jaquettes` (`<jeu>.jpg`, `.png` ou `.webp`), à remplacer soi-même au besoin.
 //! Celle d'un jeu Steam est copiée depuis la bibliothèque Steam du PC : rien n'est téléchargé, et elle reste si le jeu est désinstallé.
+//! À défaut, l'icône du programme (`<jeu>.ico`), prise au début d'un enregistrement.
 use crate::{config::Config, recorder::game_name, win};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ pub fn find<'a>(cfg: &Config, games: impl Iterator<Item = &'a str>) -> HashMap<S
     games
         .into_iter()
         .filter_map(|g| {
-            let saved = ["jpg", "png", "webp"].iter().map(|e| dir.join(format!("{g}.{e}"))).find(|p| p.is_file());
+            let saved = ["jpg", "png", "webp", "ico"].iter().map(|e| dir.join(format!("{g}.{e}"))).find(|p| p.is_file());
             let cover = saved.or_else(|| {
                 let steam = win::steam_dir()?;
                 let known = known.get_or_insert_with(|| win::windows_games().collect());
@@ -24,6 +25,16 @@ pub fn find<'a>(cfg: &Config, games: impl Iterator<Item = &'a str>) -> HashMap<S
             Some((g.to_string(), cover))
         })
         .collect()
+}
+
+/// Garde l'icône du programme filmé s'il n'a pas de jaquette.
+pub fn keep_icon(cfg: &Config, game: &str, pid: u32) {
+    if find(cfg, std::iter::once(game)).is_empty() {
+        if let Some(ico) = win::exe_path(pid).and_then(|p| win::exe_icon(&p)) {
+            let _ = std::fs::create_dir_all(cfg.covers_dir());
+            let _ = crate::config::write_atomic(&cfg.covers_dir().join(format!("{game}.ico")), &ico);
+        }
+    }
 }
 
 /// Jeu Steam absent de la liste de Windows : `<jeu>.exe` à la racine d'un dossier de jeu, dans chaque bibliothèque Steam.
@@ -83,13 +94,19 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
-    /// Jaquettes des vraies sessions et vrais clips : `cargo test real_covers -- --ignored --nocapture`.
+    /// Jaquettes des vraies sessions et vrais clips, avec les icônes des programmes ouverts : `cargo test real_covers -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_covers() {
         let cfg = Config::load();
         let (s, c) = crate::media::list(&cfg, None);
         let games: HashSet<&str> = s.iter().chain(&c).map(|m| m.game.as_str()).collect();
+        for (pid, _, exe) in win::processes() {
+            let g = game_name(&exe);
+            if games.contains(g.as_str()) {
+                keep_icon(&cfg, &g, pid);
+            }
+        }
         let t = std::time::Instant::now();
         let found = find(&cfg, games.iter().copied());
         println!("{:?}", t.elapsed());

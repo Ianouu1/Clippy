@@ -137,7 +137,7 @@ pub fn exe_name(pid: u32) -> Option<String> {
     exe_path(pid).map(|p| p.rsplit('\\').next().unwrap_or_default().to_string())
 }
 
-fn exe_path(pid: u32) -> Option<String> {
+pub fn exe_path(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
@@ -149,7 +149,7 @@ fn exe_path(pid: u32) -> Option<String> {
 }
 
 /// (pid, pid du parent, exe) de tous les process.
-fn processes() -> Vec<(u32, u32, String)> {
+pub fn processes() -> Vec<(u32, u32, String)> {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     let mut procs = vec![];
     unsafe {
@@ -538,6 +538,55 @@ pub fn thumbnail(hwnd: isize, area: RECT, w: i32) -> Option<Vec<u8>> {
     }
 }
 
+/// Icône d'un programme, en fichier .ico de 128 px (transparence gardée).
+pub fn exe_icon(path: &str) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO};
+    const W: i32 = 128;
+    let mut file = [0u16; 260];
+    let wide: Vec<u16> = path.encode_utf16().collect();
+    file.get_mut(..wide.len()).filter(|_| wide.len() < 260)?.copy_from_slice(&wide);
+    let mut px = vec![0u8; (W * W * 4) as usize];
+    unsafe {
+        let mut icons = [HICON::default()];
+        if PrivateExtractIconsW(&file, 0, W, W, Some(&mut icons), None, 0) != 1 || icons[0].is_invalid() {
+            return None;
+        }
+        let mut info = ICONINFO::default();
+        let ok = GetIconInfo(icons[0], &mut info).is_ok();
+        let _ = DestroyIcon(icons[0]);
+        if !ok {
+            return None;
+        }
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: W, biHeight: W, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        let screen = GetDC(None);
+        let got = GetDIBits(screen, info.hbmColor, 0, W as u32, Some(px.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+        ReleaseDC(None, screen);
+        let _ = DeleteObject(info.hbmColor.into());
+        let _ = DeleteObject(info.hbmMask.into());
+        if got != W {
+            return None;
+        }
+    }
+    // Vieille icône sans transparence : elle serait invisible.
+    if px.chunks_exact(4).all(|p| p[3] == 0) {
+        px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    }
+    let mask = vec![0u8; (W * W / 8) as usize];
+    let size = (40 + px.len() + mask.len()) as u32;
+    // En-tête .ico (6 octets), une entrée (16), BITMAPINFOHEADER (40, hauteur doublée pour le masque), pixels, masque.
+    let mut out = vec![0, 0, 1, 0, 1, 0, W as u8, W as u8, 0, 0, 1, 0, 32, 0];
+    for n in [size, 22, 40, W as u32, 2 * W as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+        out.extend(n.to_le_bytes());
+    }
+    out.extend(px);
+    out.extend(mask);
+    Some(out)
+}
+
 /// Fichier BMP : en-tête (14 octets) + BITMAPINFOHEADER (40 octets) + pixels BGR de bas en haut.
 fn bmp_file(w: i32, h: i32, px: Vec<u8>) -> Vec<u8> {
     let mut out = Vec::with_capacity(54 + px.len());
@@ -755,6 +804,14 @@ mod tests {
         assert_eq!(i32::from_le_bytes(b[18..22].try_into().unwrap()), 320);
         let w = windows().into_iter().find(|w| !w.minimized).expect("une fenêtre ouverte");
         assert!(thumbnail(w.hwnd, RECT::default(), 320).is_some());
+    }
+
+    #[test]
+    fn icons() {
+        let i = exe_icon(r"C:\Windows\explorer.exe").expect("icône de l'Explorateur");
+        assert_eq!(i.len(), 22 + 40 + 128 * 128 * 4 + 128 * 128 / 8);
+        assert!(i[62..62 + 128 * 128 * 4].chunks_exact(4).any(|p| p[3] == 255));
+        assert!(exe_icon(r"C:\rien.exe").is_none());
     }
 
     #[test]

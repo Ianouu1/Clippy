@@ -14,9 +14,10 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 ## Jaquettes (27/12/2026)
 
 - Idée reprise de [Gammich](https://github.com/klNuno/gammich) (une bibliothèque web, elle n'enregistre rien). `covers.rs` : le nom d'exe retrouve son chemin dans la liste de jeux de Windows (`win::windows_games`) ou dans les bibliothèques Steam (`steam_exe`), le dossier donne le numéro Steam, et l'image vient de `appcache\librarycache` de Steam. Copiée une fois dans `Videos\Clippy\Jaquettes`, où un fichier posé à la main passe avant.
-- Interface : `renderTools` (`#games`), jeux dans l'ordre des dernières parties ; sans jaquette, la dernière vignette du jeu.
+- Interface : `renderTools` (`#games`), jeux dans l'ordre des dernières parties ; sans jaquette, l'icône du programme (`win::exe_icon`, gardée en `.ico` par `keep_icon` au début d'un enregistrement), le logo Windows pour « Écran N », sinon la dernière vignette.
+- Noms plus lisibles que ceux des exe (Roblox, Godot…) : `nice_name`. Les fichiers déjà enregistrés gardent le leur.
 - Pas de recherche sur Internet, contrairement à Gammich : Roblox, Valorant ou Vodka n'ont pas de jaquette sur Steam. Aucune image de jeu dans Git (droits) : celle de Vodka est à poser sur chaque PC.
-- Essai sur la vraie bibliothèque : `cargo test real_covers -- --ignored --nocapture`.
+- Essai sur la vraie bibliothèque : `cargo test real_covers -- --ignored --nocapture` ; il prend aussi l'icône des programmes ouverts, pour les vidéos d'avant.
 - **Discord** : la limite gratuite est passée de 10 à 20 Mo en août 2026 ([page d'aide](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ)), `DISCORD_BYTES` suit. Un clip de 35 s garde maintenant sa définition au lieu de descendre en 720p.
 
 ## Ce que font les autres (27/12/2026)

@@ -276,6 +276,7 @@ async function loadMedia() {
 /* ---------- barre d'outils des listes : jeux, favoris, disque ---------- */
 const hm = t => { const x = new Date(t * 1000); return `${p2(x.getHours())}:${p2(x.getMinutes())}`; };
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const WINDOWS = '<svg viewBox="0 0 23 23" aria-hidden="true"><path fill="#0a84d8" d="M0 0h11v11H0zM12 0h11v11H12zM0 12h11v11H0zM12 12h11v11H12z"/></svg>'; // tuile d'un écran filmé
 function renderTools() {
   // Listes triées du plus récent au plus ancien : les jeux sortent dans l'ordre des dernières parties.
   const games = new Map();
@@ -289,7 +290,7 @@ function renderTools() {
   $('#filters').innerHTML = f('data-g=""', 'Tous les jeux', !S.game) + f('data-fav="1"', '<i class="star">&#xE735;</i> Favoris', S.favOnly);
   const unit = S.list === 'clips' ? 'clip' : 'session', box = $('#games'), x = box.scrollLeft;
   box.innerHTML = [...games].map(([g, { n, img }]) => `<button class="game${S.game === g ? ' on' : ''}" data-g="${esc(g)}" title="${esc(g)}" aria-pressed="${S.game === g}">
-<span class="cover">${img ? `<img src="${esc(convertFileSrc(img))}" decoding="async" alt="">` : '<i class="ph">&#xE7FC;</i>'}</span><b>${esc(g)}</b><small>${plural(n, unit)}</small></button>`).join('');
+<span class="cover${/\.ico$/i.test(img) ? ' ico' : ''}">${/^Écran \d+$/.test(g) && !S.covers[g] ? WINDOWS : img ? `<img src="${esc(convertFileSrc(img))}" decoding="async" alt="">` : '<i class="ph">&#xE7FC;</i>'}</span><b>${esc(g)}</b><small>${plural(n, unit)}</small></button>`).join('');
   box.scrollLeft = x;
   box.hidden = !games.size;
   // Jauge : sessions, clips et supprimés sur la limite des sessions (ou le total s'il la dépasse).

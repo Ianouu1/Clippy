@@ -495,7 +495,18 @@ pub fn game_name(exe: &str) -> String {
     // Crochets, apostrophe droite et % ont un sens dans les noms de fichiers donnés à ffmpeg : il refusait de démarrer.
     match media::clean_name(exe.trim_end_matches(".exe").trim_end_matches(".EXE")).replace(['[', ']', '%'], "").replace('\'', "’") {
         g if g.is_empty() => "Jeu".to_string(),
-        g => g,
+        g => nice_name(g),
+    }
+}
+
+/// Nom affiché quand celui du programme ne ressemble pas au jeu. Appliqué aussi aux anciennes vidéos (`read_meta`).
+pub fn nice_name(g: String) -> String {
+    match g.to_lowercase().as_str() {
+        "robloxplayerbeta" => "Roblox".into(),
+        "explorer" => "Explorateur".into(),
+        "claude" => "Claude".into(),
+        l if l.starts_with("godot_v") => "Godot".into(),
+        _ => g,
     }
 }
 
@@ -781,6 +792,9 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         mic_missing,
     };
     rec.save_meta(false, None);
+    if fg.pid != 0 {
+        crate::covers::keep_icon(cfg, &rec.game, fg.pid);
+    }
     log(&format!("début de {}", rec.path.display()));
     Ok(rec)
 }
@@ -944,6 +958,8 @@ mod tests {
         assert_eq!(game_name("Baldur's Gate.exe"), "Baldur’s Gate");
         assert_eq!(game_name("[100%].exe"), "100");
         assert_eq!(game_name("%.exe"), "Jeu");
+        assert_eq!(game_name("RobloxPlayerBeta.exe"), "Roblox");
+        assert_eq!(game_name("Godot_v4.8-stable_win64.exe"), "Godot");
     }
 
     #[test]
