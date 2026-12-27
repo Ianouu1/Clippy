@@ -36,7 +36,8 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   en pause : le bouton devient « Reprendre ».
 - **Pistes audio séparées** (WASAPI, Opus) : Tout (PC + micro), Jeu (son du seul process du jeu), Discord, Micro,
   plus une piste par appli qui se met à jouer du son (Chrome, Spotify…, 4 au plus). À l'export, on garde
-  celles qu'on veut et on règle le volume de chacune. Un changement de sortie ou de micro en pleine partie (casque → télé)
+  celles qu'on veut et on règle le volume de chacune. Le clip garde le mélange (la piste lue par défaut) et chaque piste à part,
+  dans tous les formats sauf Discord et GIF. Un changement de sortie ou de micro en pleine partie (casque → télé)
   est suivi en ~1 s, et Discord relancé retrouve sa piste. Micro choisi absent : le bandeau de début le dit et le
   micro par défaut est enregistré.
 - **Bandeau en jeu** (5 s, en haut à droite, invisible dans la vidéo) au début et à la fin d'un enregistrement,

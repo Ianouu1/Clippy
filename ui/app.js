@@ -559,7 +559,7 @@ function setSplit() {
   tl.classList.toggle('split', on);
   $('#tlrow').classList.toggle('split', on);
   $('#editor').style.setProperty('--n', on ? trIdx().length : 0); // la vidéo rapetisse d'autant (CSS)
-  $('#tl-split').textContent = `${trIdx().length} pistes ${on ? '▴' : '▾'}`;
+  $('#tl-split').textContent = `${trIdx().length} piste${trIdx().length > 1 ? 's' : ''} ${on ? '▴' : '▾'}`;
 }
 $('#tl-split').addEventListener('click', () => { localStorage.split = localStorage.split === '1' ? '0' : '1'; setSplit(); drawWave(); });
 

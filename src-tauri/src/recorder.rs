@@ -457,8 +457,8 @@ pub fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
 
 fn cut_later(app: &AppHandle, cfg: &Config, rec: &Rec, idx: usize) {
     let (app, cfg, path, game) = (app.clone(), cfg.clone(), rec.path.clone(), rec.game.clone());
-    let (ranges, ended, mon) = (rec.ranges.clone(), rec.ended.clone(), rec.fg.monitor);
-    std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended, mon));
+    let (ranges, tracks, ended, mon) = (rec.ranges.clone(), rec.tracks.clone(), rec.ended.clone(), rec.fg.monitor);
+    std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, &tracks, idx, &ended, mon));
 }
 
 /// Ce qui vient d'arriver au joueur dans `exe` (auto.rs), et depuis combien de secondes. Les kills qui s'enchaînent font un clip.
@@ -911,7 +911,7 @@ fn ring_segments(ring: &Path) -> Vec<(PathBuf, f64, f64)> {
 
 /// Découpe un clip dans le tampon circulaire dès que sa fin est écrite. Sinon il sera coupé en fin de session.
 /// Rend le clip et son nombre de kills (0 = demandé à la main).
-fn cut(cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool) -> Option<(PathBuf, u32)> {
+fn cut(cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, tracks: &Mutex<Vec<String>>, idx: usize, ended: &AtomicBool) -> Option<(PathBuf, u32)> {
     let ring = ring_dir(session);
     let mut out = None;
     while !ended.load(Ordering::Relaxed) {
@@ -928,6 +928,10 @@ fn cut(cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx
             if used.first().is_some_and(|s| s.1 <= start + 0.5) {
                 let parts: Vec<_> = used.iter().map(|(f, s, e)| (f.clone(), (start - s).max(0.0), end.min(*e) - s)).collect();
                 out = media::export(cfg, &parts, None, "copy", &clip_name(game, kills), None, game, &|_| true).ok();
+                // Les morceaux du tampon n'ont pas de fiche : sans les noms, l'éditeur ne verrait qu'une piste.
+                if let Some(p) = &out {
+                    media::edit_meta(p, |m| m.tracks = tracks.lock().unwrap().clone());
+                }
             }
             break;
         }
@@ -939,8 +943,8 @@ fn cut(cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx
 }
 
 #[allow(clippy::too_many_arguments)]
-fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool, mon: windows::Win32::Foundation::RECT) {
-    if let Some((p, kills)) = cut(cfg, session, game, ranges, idx, ended) {
+fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, tracks: &Mutex<Vec<String>>, idx: usize, ended: &AtomicBool, mon: windows::Win32::Foundation::RECT) {
+    if let Some((p, kills)) = cut(cfg, session, game, ranges, tracks, idx, ended) {
         let _ = app.emit("media-changed", ());
         if cfg.overlay && kills > 0 {
             // Pas « Clip prêt » : ses boutons prendraient les clics du jeu.
@@ -1121,7 +1125,7 @@ mod tests {
         wait(3.0);
         assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 3.0, rec.now()), Some(0));
         let out = std::thread::scope(|sc| {
-            let job = sc.spawn(|| cut(&cfg, &rec.path, &rec.game, &rec.ranges, 0, &rec.ended));
+            let job = sc.spawn(|| cut(&cfg, &rec.path, &rec.game, &rec.ranges, &rec.tracks, 0, &rec.ended));
             wait(8.0);
             assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 8.0, rec.now()), None);
             job.join().unwrap()
@@ -1136,6 +1140,7 @@ mod tests {
         let _ = rec.child.kill();
         let (clip, kills) = out.expect("clip coupé pendant la partie");
         let len = media::probe_duration(&cfg, &clip).unwrap();
+        assert_eq!(media::read_meta(&clip).tracks.len(), audio::SLOTS, "noms des pistes");
         println!("{} : {len:.1} s, prêt à {at:.1} s", clip.file_name().unwrap().to_string_lossy());
         let _ = std::fs::remove_dir_all(&dir);
         assert!(kills == 2 && (17.0..21.0).contains(&len), "de 0 à 18 s");

@@ -206,6 +206,7 @@ pub fn clean_track(cfg: &Config, path: &Path, i: usize) -> Result<PathBuf, Strin
 /// discord (H.264 sous 20 Mo, dans un dossier temporaire hors de la liste, copié dans le presse-papiers),
 /// gif (dans Captures, copié aussi).
 /// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume, sans bruit)` ; None = piste 0 (tout).
+/// h264 et av1 gardent aussi chaque piste à part, telle qu'on l'entend dans le mélange (la piste 0).
 /// `progress` : voir `run_progress`.
 #[allow(clippy::too_many_arguments)]
 pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64, bool)]>, game: &str, progress: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
@@ -252,12 +253,14 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
         return Err(e.to_string());
     }
     let crop = crop.filter(|_| mode != "copy").map(|k| format!("crop={}:{}:{}:{}", k.w & !1, k.h & !1, k.x & !1, k.y & !1));
-    let mut res = run_progress(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 1.0), progress);
+    let labels = read_meta(&parts[0].0).tracks;
+    let stems = if matches!(mode, "gif" | "discord") { vec![] } else { stems(&labels, tracks) };
+    let mut res = run_progress(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, &stems, duration, 1.0), progress);
     if mode == "discord" && res.is_ok() {
         // Débit constant visé, mais l'encodeur peut déborder un peu : on refait une passe plus basse.
         let size = std::fs::metadata(&out).map(|m| m.len() as f64).unwrap_or(0.0);
         if size > DISCORD_BYTES {
-            res = run(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, duration, 0.95 * DISCORD_BYTES / size));
+            res = run(encode(cfg, &list, &out, crop.as_deref(), mode, tracks, &stems, duration, 0.95 * DISCORD_BYTES / size));
         }
     }
     let _ = std::fs::remove_file(&list);
@@ -266,7 +269,11 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     }
     res?;
     if !matches!(mode, "gif" | "discord") {
-        let tracks = if mode == "copy" { read_meta(&parts[0].0).tracks } else { vec![] };
+        let tracks = match mode {
+            "copy" => labels,
+            _ if stems.is_empty() => vec![],
+            _ => std::iter::once("Tout".to_string()).chain(stems.into_iter().map(|s| s.1)).collect(),
+        };
         let real = probe_duration(cfg, &out);
         write_meta(&out, &Meta { duration: real.unwrap_or(duration), probed: real.is_some(), game: game.to_string(), tracks, ..Default::default() });
         make_thumb(cfg, &out, duration);
@@ -277,8 +284,18 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
     Ok(out)
 }
 
+/// Pistes gardées à part dans un clip réencodé : (indice dans la source, nom). Les pistes coupées et inutilisées n'y sont pas.
+fn stems(labels: &[String], tracks: Option<&[(usize, f64, bool)]>) -> Vec<(usize, String)> {
+    let name = |i: usize| labels.get(i).filter(|l| i > 0 && !l.is_empty()).cloned();
+    match tracks {
+        None => (1..labels.len()).filter_map(|i| Some((i, name(i)?))).collect(),
+        // Nom différent du micro brut : l'éditeur ne lui repasse pas le filtre.
+        Some(t) => t.iter().filter_map(|&(i, _, nr)| Some((i, if nr { format!("{} sans bruit", name(i)?) } else { name(i)? }))).collect(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str, tracks: Option<&[(usize, f64, bool)]>, duration: f64, factor: f64) -> Command {
+fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str, tracks: Option<&[(usize, f64, bool)]>, stems: &[(usize, String)], duration: f64, factor: f64) -> Command {
     let mut c = ffmpeg(cfg);
     c.args(["-progress", "pipe:1"]);
     if mode != "copy" {
@@ -303,12 +320,39 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
         c.args(["-map", "0:v:0"]);
         match tracks {
             _ if mode == "gif" => drop(c.arg("-an")),
-            None => drop(c.args(["-map", "0:a:0?"])),
+            None => {
+                c.args(["-map", "0:a:0?"]);
+                for (i, _) in stems {
+                    c.args(["-map", &format!("0:a:{i}")]);
+                }
+            }
             Some([]) => drop(c.arg("-an")),
             Some(list) => {
-                let vols: String = list.iter().enumerate().map(|(k, (t, v, nr))| format!("[0:a:{t}]{}volume={v:.2}[x{k}];", if *nr { format!("{DENOISE},") } else { String::new() })).collect();
+                let stem = |t: usize| stems.iter().any(|s| s.0 == t);
+                let vols: String = list
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &(t, v, nr))| {
+                        let clean = if nr { format!("{DENOISE},") } else { String::new() };
+                        let split = if stem(t) { format!(",asplit[x{k}][s{t}]") } else { format!("[x{k}]") };
+                        format!("[0:a:{t}]{clean}volume={v:.2}{split};")
+                    })
+                    .collect();
                 let ins: String = (0..list.len()).map(|k| format!("[x{k}]")).collect();
                 c.args(["-filter_complex", &format!("{vols}{ins}amix=inputs={}:normalize=0[mix]", list.len()), "-map", "[mix]"]);
+                for (i, _) in stems {
+                    c.args(["-map", &format!("[s{i}]")]);
+                }
+            }
+        }
+        if !stems.is_empty() {
+            // Les lecteurs prennent la piste par défaut : le mélange.
+            c.args(["-disposition:a", "0", "-disposition:a:0", "default"]);
+            for (k, name) in std::iter::once("Tout").chain(stems.iter().map(|s| s.1.as_str())).enumerate() {
+                // Le MP4 ne garde pas « title » : les logiciels de montage y lisent « handler_name ».
+                for key in ["title", "handler_name"] {
+                    c.args([format!("-metadata:s:a:{k}"), format!("{key}={name}")]);
+                }
             }
         }
     }
@@ -580,8 +624,10 @@ fn prepare_audio(cfg: &Config, path: &Path) -> Result<(), String> {
         let tmp = |i: usize| side(path, &format!("a{i}.tmp.webm"));
         let mut c = ffmpeg(cfg);
         c.arg("-i").arg(path);
+        // Un clip MP4 est en AAC, que le WebM refuse.
+        let codec = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) { "libopus" } else { "copy" };
         for &i in &copies {
-            c.args(["-map", &format!("0:a:{i}"), "-c", "copy"]).arg(tmp(i));
+            c.args(["-map", &format!("0:a:{i}"), "-c", codec]).arg(tmp(i));
         }
         let ok = run(c).is_ok();
         for &i in &copies {
@@ -1073,6 +1119,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         println!("{took:?}, luminosité {}", px.iter().map(|&p| p as u64).sum::<u64>() / px.len() as u64);
         assert!(px.len() == 800 * 600 && px.iter().any(|&p| p > 40));
+    }
+
+    /// Un clip réencodé garde ses pistes à part, et l'éditeur les relit : `cargo test clip_keeps_tracks -- --ignored` (demande ffmpeg).
+    #[test]
+    #[ignore]
+    fn clip_keeps_tracks() {
+        let root = std::env::temp_dir().join(format!("clippy-pistes-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ffmpeg: Config::load().ffmpeg, ..Default::default() };
+        let src = cfg.sessions_dir().join("s.webm");
+        let mut c = ffmpeg(&cfg);
+        c.args(["-f", "lavfi", "-i", "testsrc=s=320x180:d=6", "-f", "lavfi", "-i", "sine=f=300:r=48000:d=6", "-f", "lavfi", "-i", "sine=f=900:r=48000:d=6"]);
+        c.args(["-f", "lavfi", "-i", "anullsrc=r=48000:d=6", "-filter_complex", "[1:a][2:a]amix=normalize=0[m]"]);
+        // Tout, Jeu, (vide), Micro
+        c.args(["-map", "0:v", "-map", "[m]", "-map", "1:a", "-map", "3:a", "-map", "2:a", "-c:v", "libvpx", "-g", "15", "-c:a", "libopus"]).arg(&src);
+        run(c).unwrap();
+        write_meta(&src, &Meta { duration: 6.0, tracks: ["Tout", "Jeu", "", "Micro"].map(String::from).to_vec(), ..Default::default() });
+        let make = |src: &Path, mode: &str, t: Option<&[(usize, f64, bool)]>| {
+            let out = export(&cfg, &[(src.to_path_buf(), 1.0, 5.0)], None, mode, "x", t, "j", &|_| true).unwrap();
+            let labels = read_meta(&out).tracks;
+            if mode != "discord" {
+                assert_eq!(audio_track_count(&cfg, &out), labels.len(), "{mode}");
+            }
+            (out, labels)
+        };
+        for mode in ["h264", "av1"] {
+            let (out, labels) = make(&src, mode, None);
+            assert_eq!(labels, ["Tout", "Jeu", "Micro"]);
+            assert!(extract_tracks(&cfg, &out).iter().skip(1).all(|t| t.1.is_some()));
+            let w = track_waves(&cfg, &out).unwrap();
+            assert!(w[1..].iter().all(|v| v.len() >= 38 && v[20] > 100), "{mode} {w:?}");
+        }
+        // Volume et filtre sont dans la piste ; une piste coupée n'est pas dans le clip.
+        let (out, labels) = make(&src, "h264", Some(&[(1, 0.1, false), (3, 1.0, true)]));
+        assert_eq!(labels, ["Tout", "Jeu", "Micro sans bruit"]);
+        assert!(track_waves(&cfg, &out).unwrap()[1][20] + 60 < track_waves(&cfg, &src).unwrap()[1][20]);
+        assert_eq!(make(&src, "h264", Some(&[(3, 1.0, false)])).1, ["Tout", "Micro"]);
+        assert_eq!(make(&src, "h264", Some(&[])).1.len(), 0);
+        // Un clip tiré d'un clip, et Discord : une seule piste.
+        assert_eq!(make(&out, "h264", None).1, ["Tout", "Jeu", "Micro sans bruit"]);
+        assert_eq!(audio_track_count(&cfg, &make(&src, "discord", None).0), 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Souffle sur la piste micro, à l'écoute et à l'export : `cargo test denoise -- --ignored --nocapture` (demande ffmpeg).
