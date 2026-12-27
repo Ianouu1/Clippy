@@ -2,6 +2,7 @@
 
 mod audio;
 mod config;
+mod covers;
 mod media;
 mod menu;
 mod overlay;
@@ -41,13 +42,16 @@ struct MediaLists {
     sessions: Vec<media::Media>,
     clips: Vec<media::Media>,
     trash: Vec<media::Media>,
+    /// Jaquette de chaque jeu qui en a une.
+    covers: std::collections::HashMap<String, PathBuf>,
 }
 
 #[tauri::command(async)]
 fn list_media(sh: Sh) -> MediaLists {
     let cfg = sh.cfg();
     let (sessions, clips) = media::list(&cfg, sh.recording_path().as_deref());
-    MediaLists { sessions, clips, trash: media::list_trash(&cfg) }
+    let covers = covers::find(&cfg, sessions.iter().chain(&clips).map(|m| m.game.as_str()));
+    MediaLists { sessions, clips, trash: media::list_trash(&cfg), covers }
 }
 
 #[tauri::command(async)]

@@ -49,7 +49,7 @@ pub struct Media {
     duration: f64,
     thumb: Option<PathBuf>,
     markers: Vec<f64>,
-    game: String,
+    pub game: String,
     tracks: Vec<String>,
     favorite: bool,
     recording: bool,
@@ -166,12 +166,12 @@ pub fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string()
 }
 
-/// Limite d'envoi de Discord sans abonnement (10 Mo), avec de la marge.
-const DISCORD_BYTES: f64 = 9.5e6;
+/// Limite d'envoi de Discord sans abonnement (20 Mo depuis août 2026), avec de la marge.
+const DISCORD_BYTES: f64 = 19.5e6;
 
 /// Crée un clip à partir de morceaux `(fichier, début, fin)` mis bout à bout (concat de ffmpeg).
 /// `mode` : copy (instantané, toutes les pistes), h264 (compatible), av1 (léger),
-/// discord (H.264 sous 10 Mo, dans un dossier temporaire hors de la liste, copié dans le presse-papiers),
+/// discord (H.264 sous 20 Mo, dans un dossier temporaire hors de la liste, copié dans le presse-papiers),
 /// gif (dans Captures, copié aussi).
 /// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume)` ; None = piste 0 (tout).
 /// `progress` : voir `run_progress`.
@@ -254,7 +254,7 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
     }
     c.args(["-f", "concat", "-safe", "0", "-i"]).arg(list);
     let mut vf: Vec<String> = crop.map(String::from).into_iter().collect();
-    // Discord : débit vidéo = ce qui reste de 9,5 Mo une fois l'audio (96 kb/s) compté.
+    // Discord : débit vidéo = ce qui reste de 19,5 Mo une fois l'audio (96 kb/s) compté.
     let vbit = ((DISCORD_BYTES * 8.0 * factor / duration.max(1.0)) - 96_000.0).max(100_000.0) as u64;
     match mode {
         "discord" if vbit < 1_500_000 => vf.extend(["fps=30".into(), "scale=-2:'min(480,ih)'".into()]),
@@ -342,7 +342,7 @@ fn share_dir() -> Result<PathBuf, String> {
 }
 
 /// Clip entier prêt pour Discord dans le presse-papiers : le fichier lui-même s'il passe déjà
-/// (MP4 sous 10 Mo), sinon une copie réencodée hors de la liste des clips.
+/// (MP4 sous 20 Mo), sinon une copie réencodée hors de la liste des clips.
 pub fn share_discord(cfg: &Config, path: &Path) -> Result<(), String> {
     let small = std::fs::metadata(path).map(|m| m.len() as f64 <= DISCORD_BYTES).unwrap_or(false);
     if small && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {

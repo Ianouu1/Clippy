@@ -29,7 +29,7 @@ window.__TAURI__ = {
     // Éditeur : une vraie vidéo si elle existe, pour voir la bande d'images.
     convertFileSrc: p => /^(editor|pistes)/.test(location.hash.slice(1)) ? 'file:///C:/Users/moi/Videos/Clippy/Sessions/TEST.webm' : p,
     invoke: async (cmd, args) => ({
-      list_media: { clips, sessions, trash },
+      list_media: { clips, sessions, trash, covers: { vodka: 'jaquette.jpg' } },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
       get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
@@ -68,7 +68,8 @@ if (MODE0 === 'session') later(() => go('sessions'));
 if (MODE0 === 'session-gardee') later(() => { go('sessions'); later(() => document.querySelectorAll('.s')[2].click(), 100); });
 if (MODE0 === 'session-vide') later(() => { go('sessions'); later(() => document.querySelectorAll('.s')[3].click(), 100); });
 if (MODE0 === 'session-menu') later(() => { go('sessions'); later(() => { const r = document.querySelectorAll('.s')[1].getBoundingClientRect(); document.querySelectorAll('.s')[1].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 40, clientY: r.top + 20 })); }, 100); });
-if (MODE0 === 'favoris') later(() => document.querySelector('[data-filter=fav]').click());
+if (MODE0 === 'favoris') later(() => document.querySelector('[data-fav]').click());
+if (MODE0 === 'jeu') later(() => { go('sessions'); later(() => document.querySelector('.game').click(), 100); });
 if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').click(); poster(); });
 if (MODE0 === 'trash') later(() => document.getElementById('to-trash').click());
 if (MODE0 === 'purge') later(() => { document.getElementById('to-trash').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });

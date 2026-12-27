@@ -3,7 +3,7 @@ const { invoke, convertFileSrc } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = s => document.querySelector(s);
 
-const S = { sessions: [], clips: [], trash: [], list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1, game: null, favOnly: false };
+const S = { sessions: [], clips: [], trash: [], covers: {}, list: 'clips', view: 'clips', q: '', cfg: null, sel: new Set(), selMode: false, vis: [], anchor: -1, game: null, favOnly: false };
 
 /* ---------- helpers ---------- */
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -267,6 +267,7 @@ async function loadMedia() {
   S.sessions = r.sessions || [];
   S.clips = r.clips || [];
   S.trash = r.trash || [];
+  S.covers = r.covers || {};
   if (S.view === 'clips' || S.view === 'sessions') renderList();
   if (S.view === 'trash') renderTrash();
   renderTools();
@@ -276,12 +277,21 @@ async function loadMedia() {
 const hm = t => { const x = new Date(t * 1000); return `${p2(x.getHours())}:${p2(x.getMinutes())}`; };
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 function renderTools() {
+  // Listes triées du plus récent au plus ancien : les jeux sortent dans l'ordre des dernières parties.
   const games = new Map();
-  for (const m of S[S.list]) games.set(m.game || '—', (games.get(m.game || '—') || 0) + 1);
+  for (const m of S[S.list]) {
+    const k = m.game || '—', g = games.get(k) || { n: 0, img: S.covers[k] };
+    g.n++;
+    g.img ||= m.thumb; // sans jaquette : la dernière image du jeu
+    games.set(k, g);
+  }
   const f = (attr, label, on) => `<button class="filtre${on ? ' on' : ''}" ${attr} aria-pressed="${!!on}">${label}</button>`;
-  $('#games').innerHTML = f('data-g=""', 'Tous les jeux', !S.game)
-    + [...games].sort((a, b) => b[1] - a[1]).map(([g, n]) => f(`data-g="${esc(g)}" title="${n}"`, esc(g), S.game === g)).join('')
-    + f('data-fav="1"', '<i class="star">&#xE735;</i> Favoris', S.favOnly);
+  $('#filters').innerHTML = f('data-g=""', 'Tous les jeux', !S.game) + f('data-fav="1"', '<i class="star">&#xE735;</i> Favoris', S.favOnly);
+  const unit = S.list === 'clips' ? 'clip' : 'session', box = $('#games'), x = box.scrollLeft;
+  box.innerHTML = [...games].map(([g, { n, img }]) => `<button class="game${S.game === g ? ' on' : ''}" data-g="${esc(g)}" title="${esc(g)}" aria-pressed="${S.game === g}">
+<span class="cover">${img ? `<img src="${esc(convertFileSrc(img))}" decoding="async" alt="">` : '<i class="ph">&#xE7FC;</i>'}</span><b>${esc(g)}</b><small>${plural(n, unit)}</small></button>`).join('');
+  box.scrollLeft = x;
+  box.hidden = !games.size;
   // Jauge : sessions, clips et supprimés sur la limite des sessions (ou le total s'il la dépasse).
   const size = l => l.reduce((a, m) => a + m.size, 0), [ss, cs, ts] = [size(S.sessions), size(S.clips), size(S.trash)];
   const lim = (S.cfg?.maxStorageGb || 0) * 2 ** 30, tot = Math.max(lim, ss + cs + ts, 1), w = b => `style="width:${b / tot * 100}%"`;
@@ -289,12 +299,13 @@ function renderTools() {
   $('#disk').hidden = S.list === 'clips';
   $('#disk').title = `Sessions ${fmtSize(ss)} · Clips ${fmtSize(cs)} · Supprimés ${fmtSize(ts)}\nAu-delà de la limite, les sessions les plus anciennes sont supprimées (sauf les favoris)`;
 }
-$('#games').addEventListener('click', e => {
-  const b = e.target.closest('.filtre');
+for (const box of [$('#filters'), $('#games')]) box.addEventListener('click', e => {
+  const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.fav) S.favOnly = !S.favOnly; else S.game = b.dataset.g || null;
+  if (b.dataset.fav) S.favOnly = !S.favOnly; else S.game = b.dataset.g === S.game ? null : b.dataset.g || null;
   renderList();
   renderTools();
+  if (b.classList.contains('game')) box.querySelector(`[data-g="${CSS.escape(b.dataset.g)}"]`)?.focus(); // redessiné : le clavier reste sur le jeu
 });
 $('#to-trash').addEventListener('click', () => show('trash'));
 $('#trash-back').addEventListener('click', () => show(S.list));

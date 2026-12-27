@@ -11,6 +11,30 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - **Compiler, installer, relancer :** `outils/maj.ps1` fait tout (pull GitHub, `cargo tauri build --no-bundle` ~25 s grâce au LTO léger, exe copié dans `dist/` hors git et par-dessus l'installé ; installeur `/S` seulement s'il n'est pas encore installé ; relance de `%LOCALAPPDATA%\Clippy\clippy.exe`, la copie qui tourne au quotidien). Bouton « Mettre à jour » dans Réglages → Système ; Clippy le lance aussi tout seul toutes les 2 min s'il est au repos et que le code local ou GitHub est plus récent que lui (`auto_update` dans `main.rs`, une tentative par version, notée dans `%APPDATA%\Clippy\maj-tentee.txt`). Sur le PC de jeu, le lancer depuis l'app Claude a installé au bon endroit ; sur le portable, passer par `run_in_terminal` (voir ligne suivante).
 - **Après chaque changement : réinstaller ET relancer Clippy**, l'utilisateur le veut systématiquement : `clippy.exe --update` (voir `CLAUDE.md`). Depuis l'app Claude, lancer l'installeur dans le terminal de l'utilisateur (`run_in_terminal`) : un process lancé par Claude voit un `%LOCALAPPDATA%` virtualisé, et l'installation atterrirait dans le dossier privé de l'app Claude au lieu du vrai `%LOCALAPPDATA%\Clippy`.
 
+## Jaquettes (27/12/2026)
+
+- Idée reprise de [Gammich](https://github.com/klNuno/gammich) (une bibliothèque web, elle n'enregistre rien). `covers.rs` : le nom d'exe retrouve son chemin dans la liste de jeux de Windows (`win::windows_games`) ou dans les bibliothèques Steam (`steam_exe`), le dossier donne le numéro Steam, et l'image vient de `appcache\librarycache` de Steam. Copiée une fois dans `Videos\Clippy\Jaquettes`, où un fichier posé à la main passe avant.
+- Interface : `renderTools` (`#games`), jeux dans l'ordre des dernières parties ; sans jaquette, la dernière vignette du jeu.
+- Pas de recherche sur Internet, contrairement à Gammich : Roblox, Valorant ou Vodka n'ont pas de jaquette sur Steam. Aucune image de jeu dans Git (droits) : celle de Vodka est à poser sur chaque PC.
+- Essai sur la vraie bibliothèque : `cargo test real_covers -- --ignored --nocapture`.
+- **Discord** : la limite gratuite est passée de 10 à 20 Mo en août 2026 ([page d'aide](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ)), `DISCORD_BYTES` suit. Un clip de 35 s garde maintenant sa définition au lieu de descendre en 720p.
+
+## Ce que font les autres (27/12/2026)
+
+Lu dans leurs README, pas essayé. Rien n'a été copié : Segra, Vice, EchoClip et Gravxd/clippy sont sous GPL.
+
+| Idée | Vue chez | Dans Clippy |
+|---|---|---|
+| Plusieurs touches de clip, une durée chacune | Vice, Snag | n° 8 plus bas |
+| Deux clips d'affilée qui se chevauchent n'en font qu'un | Snag | non |
+| Clip automatique sur les kills | Segra (CS2, LoL, Dota 2, Rocket League, GTA…), EchoClip | n° 15, 16 et 23 |
+| Réglages par jeu | Segra, Gravxd/clippy | n° 12 |
+| Dire « clip ça » au micro | Vice, EchoClip, Gravxd/clippy | non |
+| Sous-titres automatiques en local | Gravxd/clippy, EchoClip | n° 20 |
+| Flouter un nom ou un chat | Gravxd/clippy | non |
+| Corriger le jeu d'un clip | Vice | non |
+| Place prise par jeu | Gravxd/clippy | non |
+
 ## Saisie des raccourcis (26/12/2026)
 
 - Lettres : `keyCode`, pas `e.code`, qui donnait la touche QWERTY alors que `RegisterHotKey` attend celle de la disposition du clavier.

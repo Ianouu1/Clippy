@@ -100,7 +100,7 @@ fn in_game_folder(path: &str) -> bool {
 }
 
 /// Exe des jeux déjà vus par Windows (chemins complets).
-fn windows_games() -> impl Iterator<Item = String> {
+pub fn windows_games() -> impl Iterator<Item = String> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::System::Registry::{RegCloseKey, RegEnumKeyW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ};
     let mut games = vec![];
@@ -121,6 +121,16 @@ fn windows_games() -> impl Iterator<Item = String> {
         }
     }
     games.into_iter()
+}
+
+/// Dossier de Steam, s'il est installé.
+pub fn steam_dir() -> Option<std::path::PathBuf> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 1024];
+    let mut len = (buf.len() * 2) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Valve\Steam"), w!("SteamPath"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len)) }.is_ok();
+    ok.then(|| String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]).into())
 }
 
 pub fn exe_name(pid: u32) -> Option<String> {

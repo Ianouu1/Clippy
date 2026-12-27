@@ -194,6 +194,10 @@ impl Config {
     pub fn trash_dir(&self) -> PathBuf {
         PathBuf::from(&self.videos_dir).join("Supprimés")
     }
+
+    pub fn covers_dir(&self) -> PathBuf {
+        PathBuf::from(&self.videos_dir).join("Jaquettes")
+    }
 }
 
 /// Correspondance insensible à la casse, avec un `*` optionnel en début ou fin.
