@@ -25,7 +25,10 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - `auto.rs`. LoL : `curl.exe` de Windows lit `https://127.0.0.1:2999/liveclientdata/` toutes les 3 s, seulement pendant un enregistrement de LoL ; l'heure du kill vient du jeu. CS2 : Game State Integration, serveur local sur le port 37591, clé au hasard dans `%APPDATA%\Clippy\cs2-cle.txt`.
 - `add_kill` allonge le clip en cours ; `cut` attend 15 s de plus avant de couper, pour que deux clips ne se chevauchent jamais. Une série plus longue que le tampon est coupée en fin de session. Ni son ni « Clip prêt » : ses boutons prendraient les clics du jeu.
 - **Pas testé** : une vraie partie de LoL ou de CS2. Testés : le format de la documentation de Riot, des messages CS2 imités, et la découpe pendant un vrai enregistrement (`cargo test auto_clip -- --ignored --nocapture`).
-- Valorant : aucun accès officiel aux kills en direct, et Riot bloque la lecture de sa mémoire. Reste à les reconnaître dans l'image, comme EchoClip ; il faut d'abord une partie enregistrée.
+- Valorant (`valorant.rs`) : aucun accès officiel aux kills en direct, et Riot bloque la lecture de sa mémoire. Un second ffmpeg lit 4 images par seconde du coin haut droit (620 × 340 px en 1080p). Une ligne du joueur a un liseré jaune partant de son portrait : à gauche s'il tue, à droite s'il meurt. Après sa mort, les kills en jaune sont ceux du coéquipier regardé : ignorés jusqu'à `OnRoundEnded` dans `ShooterGame.log`, ou 150 s.
+- Valorant, essai sur dix clips d'Outplayed de 2023-2024 : 23 kills sur 23, 3 morts sur 3, aucune fausse alerte (`CLIPPY_VALO=<dossier> cargo test real_valorant -- --ignored --nocapture`). **Pas testé** : le jeu en direct, l'interface d'aujourd'hui, les couleurs pour daltoniens, le suivi d'un coéquipier après la mort.
+- Outplayed s'appuie sur Overwolf (Game Events Provider), dont la documentation liste les évènements sans dire comment ils sont lus. Pas réutilisable sans installer Overwolf.
+- Réglage `cleanMic` (Son) : état de départ du bouton « Sans bruit » de l'éditeur.
 - Capture : `media::grab`. La première image de `ddagrab` est toujours noire, elle est sautée. 0,5 s.
 - Bruit : `DENOISE` (`afftdn`), même filtre à l'écoute (`clean_track`, fichier `.nr.webm`) et à l'export.
 
@@ -235,6 +238,5 @@ Features à ajouter :
 | 11 | Copier n'importe quel clip pour Discord | presse-papiers `CF_HDROP` (aujourd'hui seulement l'export Discord) | facile |
 | 14 | Push-to-talk micro | hook clavier + gain 0/1 sur la piste micro | moyen |
 | 16 | Clips automatiques Dota 2 | Game State Integration, comme CS2 dans `auto.rs` | facile |
-| 23 | Clips auto Valorant | reconnaître le kill dans l'image enregistrée ; demande une partie filmée | difficile, fragile |
 
 Hors périmètre (demandent un serveur) : liens de partage, synchro entre appareils, fil social.

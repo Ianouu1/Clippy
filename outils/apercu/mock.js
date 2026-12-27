@@ -32,7 +32,7 @@ window.__TAURI__ = {
     invoke: async (cmd, args) => ({
       list_media: { clips, sessions, trash, covers: { vodka: 'jaquette.jpg', Roblox: 'Roblox.ico', Discord: 'Discord.ico', Claude: 'Claude.ico', Explorateur: 'Explorateur.ico' } },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
-      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', shotHotkey: 'Alt+F7', autoClips: true, menuHotkey: 'F7', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
+      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', shotHotkey: 'Alt+F7', autoClips: true, cleanMic: true, menuHotkey: 'F7', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
       share_discord: null,
       audio_tracks: [],

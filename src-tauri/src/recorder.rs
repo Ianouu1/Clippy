@@ -180,6 +180,15 @@ impl Shared {
         self.rec.lock().unwrap().as_ref().is_some_and(|r| r.fg.exe.eq_ignore_ascii_case(exe))
     }
 
+    /// Où ce programme enregistré s'affiche : écran et zone de cet écran (x, y, largeur, hauteur).
+    pub fn view(&self, exe: &str) -> Option<(u32, (i32, i32, i32, i32))> {
+        let rec = self.rec.lock().unwrap();
+        let f = rec.as_ref().map(|r| &r.fg).filter(|f| f.exe.eq_ignore_ascii_case(exe))?;
+        let m = f.monitor;
+        let area = if f.fullscreen { None } else { win::window_area_on(f.hwnd, m) };
+        Some((win::output_index(m), area.unwrap_or((0, 0, m.right - m.left, m.bottom - m.top))))
+    }
+
     pub fn recording_path(&self) -> Option<PathBuf> {
         self.rec.lock().unwrap().as_ref().map(|r| r.path.clone())
     }

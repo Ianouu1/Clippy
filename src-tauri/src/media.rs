@@ -97,7 +97,7 @@ pub fn read_meta(path: &Path) -> Meta {
     m
 }
 
-fn ffmpeg(cfg: &Config) -> Command {
+pub fn ffmpeg(cfg: &Config) -> Command {
     let mut c = Command::new(&cfg.ffmpeg);
     c.args(["-hide_banner", "-loglevel", "error", "-y"]).stdin(Stdio::null()).stdout(Stdio::null()).creation_flags(NO_WINDOW);
     c

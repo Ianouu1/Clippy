@@ -15,8 +15,10 @@ pub struct Config {
     pub menu_hotkey: String,
     /// Capture d'écran, même sans enregistrement.
     pub shot_hotkey: String,
-    /// Clips automatiques sur les kills (League of Legends, Counter-Strike 2).
+    /// Clips automatiques sur les kills (League of Legends, Counter-Strike 2, Valorant).
     pub auto_clips: bool,
+    /// Micro sans bruit d'office dans l'éditeur ; se change vidéo par vidéo.
+    pub clean_mic: bool,
     /// "last" : les dernières secondes ; "startstop" : 1er appui = début (avec pré-roll), 2e = fin.
     pub clip_mode: String,
     pub clip_before: f64,
@@ -54,6 +56,7 @@ impl Default for Config {
             menu_hotkey: "F7".into(),
             shot_hotkey: "Alt+F7".into(),
             auto_clips: true,
+            clean_mic: false,
             clip_mode: "last".into(),
             clip_before: 30.0,
             clip_after: 5.0,

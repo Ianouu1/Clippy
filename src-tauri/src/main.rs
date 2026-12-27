@@ -8,6 +8,7 @@ mod media;
 mod menu;
 mod overlay;
 mod recorder;
+mod valorant;
 mod win;
 
 use config::Config;

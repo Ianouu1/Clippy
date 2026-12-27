@@ -1,8 +1,8 @@
 //! Clips automatiques sur les kills, d'après ce que les jeux annoncent eux-mêmes sur ce PC (rien n'est lu dans leur mémoire) :
-//! League of Legends par son API locale, Counter-Strike 2 par sa « Game State Integration ».
+//! League of Legends par son API locale, Counter-Strike 2 par sa « Game State Integration ». Valorant n'annonce rien : voir `valorant.rs`.
 use crate::config::{data_dir, Config};
 use crate::recorder::{self, Shared, NO_WINDOW};
-use crate::{covers, win};
+use crate::{covers, valorant, win};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -20,6 +20,8 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
     setup_cs2(&sh.cfg());
     let (a, s) = (app.clone(), sh.clone());
     std::thread::spawn(move || lol_loop(&a, &s));
+    let (a, s) = (app.clone(), sh.clone());
+    std::thread::spawn(move || valorant::watch(&a, &s));
     std::thread::spawn(move || cs2_loop(&app, &sh));
 }
 

@@ -781,9 +781,9 @@ function setupTracks(m) {
   const tr = m.tracks || [], on = tr.length > 1;
   E.trVol = tr.map(l => (l ? 1 : 0));
   E.tw = null;
-  E.nr = false;
+  E.nr = !!S.cfg?.cleanMic && tr.includes('Micro');
   $('#tracks').hidden = $('#tl-split').hidden = !on;
-  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<div class="head" data-i="${i}" tabindex="0" role="slider" aria-label="Volume ${esc(l)}" aria-valuemin="0" aria-valuemax="100" title="Glisser : volume · double-clic : 100 %"><button class="dot" title="Couper / remettre" tabindex="-1"></button><span class="nm">${esc(l)}</span>${l === 'Micro' ? '<button class="nr" title="Enlever le souffle du micro" aria-pressed="false" tabindex="-1">Sans bruit</button>' : ''}<output></output></div>` : '').join('') : '';
+  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<div class="head" data-i="${i}" tabindex="0" role="slider" aria-label="Volume ${esc(l)}" aria-valuemin="0" aria-valuemax="100" title="Glisser : volume · double-clic : 100 %"><button class="dot" title="Couper / remettre" tabindex="-1"></button><span class="nm">${esc(l)}</span>${l === 'Micro' ? '<button class="nr" title="Enlever le souffle du micro" aria-pressed="' + E.nr + '" tabindex="-1">Sans bruit</button>' : ''}<output></output></div>` : '').join('') : '';
   for (const h of $('#tracks').children) { h.style.setProperty('--c', trColor(+h.dataset.i)); setVol(+h.dataset.i, 1); }
   setSplit();
   drawWave();
@@ -807,6 +807,7 @@ function setupTracks(m) {
       return a;
     });
     V.muted = true;
+    if (E.nr) setNoise(true);
   });
 }
 function setVol(i, v) {
@@ -820,22 +821,27 @@ function setVol(i, v) {
   if (E.aud[i - 1]) E.aud[i - 1].volume = V.volume * v;
   drawWave();
 }
-// Micro sans bruit : même filtre à l'écoute et à l'export. La piste nettoyée se calcule la première fois.
-async function toggleNoise(b, i) {
-  if (b.disabled) return;
-  const gen = E.gen, a = E.aud[i - 1], on = !E.nr;
-  if (!a) return;
-  if (on && !b.dataset.src) {
-    b.disabled = true;
+// Micro sans bruit : même filtre à l'écoute et à l'export. La piste nettoyée se calcule la première fois,
+// l'écoute la prend dès qu'elle est prête.
+async function setNoise(on) {
+  const b = $('#tracks .nr'), d = b.dataset, i = +b.closest('.head').dataset.i, gen = E.gen;
+  const press = v => b.setAttribute('aria-pressed', E.nr = v);
+  press(on);
+  if (on && !d.src) {
+    if (d.busy) return;
+    d.busy = 1;
     const p = await call('clean_track', { path: E.m.path, track: i });
     if (gen !== E.gen) return;
-    b.disabled = false;
-    if (!p) return;
-    Object.assign(b.dataset, { src: convertFileSrc(p), raw: a.src });
+    delete d.busy;
+    if (!p) return press(false);
+    d.src = convertFileSrc(p);
   }
-  E.nr = on;
-  b.setAttribute('aria-pressed', on);
-  a.src = on ? b.dataset.src : b.dataset.raw; // « loadeddata » la recale sur la vidéo
+  const a = E.aud[i - 1];
+  if (!a) return;
+  d.raw ||= a.src;
+  const src = E.nr ? d.src : d.raw;
+  if (a.src === src) return;
+  a.src = src; // « loadeddata » la recale sur la vidéo
   a.playbackRate = V.playbackRate;
 }
 const muteTrack = (h, i) => { if (E.trVol[i] > 0) { h.dataset.prev = E.trVol[i]; setVol(i, 0); } else setVol(i, +(h.dataset.prev || 1)); };
@@ -845,7 +851,7 @@ $('#tracks').addEventListener('pointerdown', e => {
   if (!h) return;
   const i = +h.dataset.i;
   if (e.target.closest('.dot')) { muteTrack(h, i); return; }
-  if (e.target.closest('.nr')) { toggleNoise(e.target.closest('.nr'), i); return; }
+  if (e.target.closest('.nr')) { setNoise(!E.nr); return; }
   const r = h.getBoundingClientRect(), x0 = e.clientX, v0 = E.trVol[i];
   h.setPointerCapture(e.pointerId);
   h.onpointermove = ev => setVol(i, v0 + (ev.clientX - x0) / r.width);
