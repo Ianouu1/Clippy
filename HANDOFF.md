@@ -52,7 +52,7 @@ Lu dans leurs README, pas essayé. Rien n'a été copié : Segra, Vice, EchoClip
 ## Menu en jeu (26/12/2026)
 
 - `menu.rs` + `ui/menu.*` : fenêtre créée cachée au lancement, ouverte par `menuHotkey` (F7). Elle prend le focus, sinon le jeu garde la souris ; `close` le rend au jeu avant de se cacher, et `menu_action` attend 200 ms pour que `toggle` et `record_source` visent le jeu et pas Clippy.
-- Invisible dans les vidéos : `overlay::hide_from_capture`, commun avec le bandeau. Vérifié avec `ddagrab` sur la vraie fenêtre, avec et sans l'exclusion.
+- Invisible dans les vidéos : `overlay::hide_from_capture`, commun avec le bandeau. Vérifié avec `ddagrab` sur la vraie fenêtre, avec et sans l'exclusion. Cachée puis remontrée, la fenêtre exclue devenait un rectangle noir dans la vidéo dès la deuxième ouverture (Windows 10, vu dans une vraie session en 1080p) : `open` remet l'exclusion à zéro avant de la montrer. Test : `cargo test menu_over_game -- --ignored --nocapture` (mire en plein écran, trois ouvertures).
 - Fond (choix de l'utilisateur parmi neuf rendus : flou 4 px, noir 35 %, `#back` dans `menu.css`) : une image de l'écran prise juste avant l'ouverture (`BACKDROP`), donc figée. La fenêtre du menu couvre tout l'écran ; un clic hors du cadre ferme. Mesuré : menu en 0,15 s, fond en 0,27 s (version debug).
 - `CLIPPY_NOFOCUS=1` (debug) l'ouvre sur le dernier écran sans prendre le focus.
 - Fermeture : toujours par `act()` dans `menu.js`, qui efface cadre et fond ensemble (0,14 s) avant de cacher la fenêtre. L'animation de fenêtre de Windows est coupée (`DWMWA_TRANSITIONS_FORCEDISABLED`) : les deux à la suite faisaient un effet bizarre, refusé par l'utilisateur.

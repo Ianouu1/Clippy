@@ -10,7 +10,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowLongPtrW, IsIconic, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-    SWP_NOACTIVATE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW,
+    SetWindowDisplayAffinity, SWP_NOACTIVATE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOWNOACTIVATE, WDA_NONE, WS_EX_TOOLWINDOW,
 };
 
 /// Fenêtre à qui rendre le focus.
@@ -69,7 +69,15 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) {
     // Moitié de la taille : sous le flou, la différence ne se voit pas.
     *BACKDROP.lock().unwrap() = win::thumbnail(0, mon, (mon.right - mon.left) / 2).unwrap_or_default();
     let _ = app.emit_to("menu", "menu", serde_json::json!({ "status": status, "game": game, "markerKey": cfg.marker_hotkey, "recordKey": cfg.record_hotkey, "shotKey": cfg.shot_hotkey }));
+    open(&w, h, mon, quiet);
+}
+
+fn open(w: &WebviewWindow, h: HWND, mon: RECT, quiet: bool) {
     unsafe {
+        // Cachée puis remontrée, une fenêtre exclue de la capture y devient un rectangle noir, qui cache le jeu (Windows 10).
+        // Repartir de zéro à chaque ouverture, avant de la montrer, l'évite.
+        let _ = SetWindowDisplayAffinity(h, WDA_NONE);
+        crate::overlay::hide_from_capture(h);
         // D'abord sur le bon écran : une échelle différente y change la taille.
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.left, mon.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.left, mon.top, mon.right - mon.left, mon.bottom - mon.top, SWP_NOACTIVATE);
@@ -134,5 +142,60 @@ pub fn menu_action(app: AppHandle, sh: tauri::State<Arc<Shared>>, action: String
     };
     if let Err(e) = res {
         crate::overlay::show(&app, *MON.lock().unwrap(), "end", "Pas d'enregistrement", &e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Menu ouvert trois fois par-dessus un faux jeu en plein écran, sur le dernier écran : la capture voit le jeu, pas du noir.
+    /// `cargo test menu_over_game -- --ignored --nocapture` ; `CLIPPY_FOCUS=1` : prend le focus, comme en vrai.
+    #[test]
+    #[ignore]
+    fn menu_over_game() {
+        let app = tauri::Builder::default().any_thread().invoke_handler(tauri::generate_handler![menu_backdrop]).build(tauri::generate_context!()).unwrap();
+        create(app.handle());
+        let h = app.handle().clone();
+        std::thread::spawn(move || {
+            let cfg = crate::config::Config::load();
+            let s = win::screens().pop().unwrap();
+            let r = s.rect;
+            let mut game = std::process::Command::new(std::path::Path::new(&cfg.ffmpeg).with_file_name("ffplay.exe"))
+                .env("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1")
+                .args(["-v", "quiet", "-noborder", "-left", &r.left.to_string(), "-top", &r.top.to_string()])
+                .args(["-f", "lavfi", &format!("testsrc2=size={}x{}:rate=60", s.w, s.h)])
+                .spawn()
+                .unwrap();
+            std::thread::sleep(Duration::from_secs(3));
+            // Lumière moyenne de la dernière image d'une seconde de capture.
+            let light = || {
+                let out = crate::media::ffmpeg(&cfg)
+                    .args(["-f", "lavfi", "-i", &format!("ddagrab=output_idx={}:framerate=10", s.idx), "-t", "1"])
+                    .args(["-vf", "hwdownload,format=bgra,scale=64:36", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+                    .stdout(std::process::Stdio::piped())
+                    .output()
+                    .unwrap()
+                    .stdout;
+                out.chunks(64 * 36).last().map_or(0, |f| f.iter().map(|&p| p as u32).sum::<u32>() / f.len() as u32)
+            };
+            let alone = light();
+            let mut seen = vec![];
+            for _ in 0..3 {
+                *BACKDROP.lock().unwrap() = win::thumbnail(0, r, s.w / 2).unwrap_or_default();
+                let _ = h.emit_to("menu", "menu", serde_json::json!({ "status": { "recording": true, "game": "Essai", "since": 0 } }));
+                let (w, win) = window(&h).unwrap();
+                open(&w, win, r, std::env::var_os("CLIPPY_FOCUS").is_none());
+                std::thread::sleep(Duration::from_secs(1));
+                seen.push((w.is_visible().unwrap_or(false), light()));
+                hide(&h);
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            let _ = game.kill();
+            let ok = alone > 60 && seen.iter().all(|(shown, l)| *shown && l.abs_diff(alone) < 10);
+            println!("jeu seul {alone}, menu ouvert {seen:?} : {}", if ok { "ok" } else { "RATÉ" });
+            std::process::exit(!ok as i32);
+        });
+        app.run(|_, _| {});
     }
 }
