@@ -37,12 +37,16 @@ pub fn keep_icon(cfg: &Config, game: &str, pid: u32) {
     }
 }
 
+/// Dossiers où Steam installe des jeux (un par disque).
+pub fn steam_libraries(steam: &Path) -> Vec<PathBuf> {
+    let vdf = std::fs::read_to_string(steam.join(r"steamapps\libraryfolders.vdf")).unwrap_or_default();
+    vdf.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).map(|p| p.trim().trim_matches('"').replace(r"\\", r"\").into()).collect()
+}
+
 /// Jeu Steam absent de la liste de Windows : `<jeu>.exe` à la racine d'un dossier de jeu, dans chaque bibliothèque Steam.
 fn steam_exe(steam: &Path, game: &str) -> Option<String> {
-    let vdf = std::fs::read_to_string(steam.join(r"steamapps\libraryfolders.vdf")).ok()?;
-    vdf.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).find_map(|p| {
-        let common = PathBuf::from(p.trim().trim_matches('"').replace(r"\\", r"\")).join(r"steamapps\common");
-        let exe = std::fs::read_dir(common).ok()?.flatten().map(|d| d.path().join(format!("{game}.exe"))).find(|e| e.is_file())?;
+    steam_libraries(steam).into_iter().find_map(|lib| {
+        let exe = std::fs::read_dir(lib.join(r"steamapps\common")).ok()?.flatten().map(|d| d.path().join(format!("{game}.exe"))).find(|e| e.is_file())?;
         Some(exe.to_string_lossy().into_owned())
     })
 }

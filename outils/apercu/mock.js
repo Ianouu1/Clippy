@@ -32,7 +32,7 @@ window.__TAURI__ = {
     invoke: async (cmd, args) => ({
       list_media: { clips, sessions, trash, covers: { vodka: 'jaquette.jpg', Roblox: 'Roblox.ico', Discord: 'Discord.ico', Claude: 'Claude.ico', Explorateur: 'Explorateur.ico' } },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
-      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
+      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', shotHotkey: 'Alt+F7', autoClips: true, menuHotkey: 'F7', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
       list_mics: [],
       share_discord: null,
       audio_tracks: [],
@@ -58,6 +58,7 @@ const poster = () => later(() => { const v = document.getElementById('video'); v
 if (MODE0 === 'sel') later(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); });
 if (MODE0 === 'settings') later(() => go('settings'));
 if (MODE0 === 'son') later(() => { go('settings'); later(() => document.querySelector('[data-sec=s-son]').click()); });
+if (MODE0 === 'raccourcis') later(() => { go('settings'); later(() => document.querySelector('[data-sec=s-clip]').click()); });
 if (MODE0 === 'stockage') later(() => { go('settings'); later(() => document.getElementById('s-store').scrollIntoView()); });
 if (MODE0 === 'sessions') later(() => { go('sessions'); poster(); });
 if (MODE0 === 'grille') later(() => { go('sessions'); later(() => document.querySelector('[data-all]').click(), 100); });
@@ -75,6 +76,6 @@ if (MODE0 === 'editor') later(() => { document.querySelector('.card .thumb').cli
 if (MODE0 === 'trash') later(() => document.getElementById('to-trash').click());
 if (MODE0 === 'purge') later(() => { document.getElementById('to-trash').click(); later(() => document.querySelector('#trash-grid [data-act=delete]').click(), 100); });
 // Pistes séparées : session à 4 sources ouverte depuis le volet ; pistes2 = dépliées.
-if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => { document.querySelectorAll('.s[data-open]')[1]?.click(); }, 100); }); }
+if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => { document.querySelectorAll('#sessions .thumb, .card .thumb')[1]?.click(); }, 100); }); }
 // Le retour depuis une session montre la grille.
 if (MODE0 === 'session-retour') later(() => { go('sessions'); later(() => document.getElementById('ed-back').click(), 300); });

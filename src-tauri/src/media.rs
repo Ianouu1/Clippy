@@ -171,14 +171,32 @@ pub fn clean_name(s: &str) -> String {
 /// Limite d'envoi de Discord sans abonnement (20 Mo depuis août 2026), avec de la marge.
 const DISCORD_BYTES: f64 = 19.5e6;
 
+/// Souffle et ronflement du micro. Mesuré avec un souffle ajouté à -48 et -60 dB : 16 à 22 dB de moins, la voix garde son niveau.
+const DENOISE: &str = "highpass=f=80,afftdn=nr=20:nf=-40,volume=2dB";
+
+/// Piste `i` sans son bruit, pour l'écouter dans l'éditeur (≈ 50 s de calcul pour 3 h de partie, gardée ensuite).
+pub fn clean_track(cfg: &Config, path: &Path, i: usize) -> Result<PathBuf, String> {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let (out, tmp) = (side(path, "nr.webm"), side(path, "nr.tmp.webm"));
+    if !out.exists() {
+        let mut c = ffmpeg(cfg);
+        c.arg("-i").arg(side(path, &format!("a{i}.webm"))).args(["-af", DENOISE, "-c:a", "libopus", "-b:a", "96k"]).arg(&tmp);
+        c.creation_flags(NO_WINDOW | 0x4000);
+        run(c).inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
+        std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
 /// Crée un clip à partir de morceaux `(fichier, début, fin)` mis bout à bout (concat de ffmpeg).
 /// `mode` : copy (instantané, toutes les pistes), h264 (compatible), av1 (léger),
 /// discord (H.264 sous 20 Mo, dans un dossier temporaire hors de la liste, copié dans le presse-papiers),
 /// gif (dans Captures, copié aussi).
-/// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume)` ; None = piste 0 (tout).
+/// `tracks` : pistes audio à mélanger `(indice ≥ 1, volume, sans bruit)` ; None = piste 0 (tout).
 /// `progress` : voir `run_progress`.
 #[allow(clippy::too_many_arguments)]
-pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64)]>, game: &str, progress: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
+pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, mode: &str, name: &str, tracks: Option<&[(usize, f64, bool)]>, game: &str, progress: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
     let duration: f64 = parts.iter().map(|p| p.2 - p.1).sum();
     if parts.is_empty() || parts.iter().any(|p| p.2 <= p.1) {
         return Err("Sélection vide".into());
@@ -248,7 +266,7 @@ pub fn export(cfg: &Config, parts: &[(PathBuf, f64, f64)], crop: Option<Crop>, m
 }
 
 #[allow(clippy::too_many_arguments)]
-fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str, tracks: Option<&[(usize, f64)]>, duration: f64, factor: f64) -> Command {
+fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str, tracks: Option<&[(usize, f64, bool)]>, duration: f64, factor: f64) -> Command {
     let mut c = ffmpeg(cfg);
     c.args(["-progress", "pipe:1"]);
     if mode != "copy" {
@@ -276,7 +294,7 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
             None => drop(c.args(["-map", "0:a:0?"])),
             Some([]) => drop(c.arg("-an")),
             Some(list) => {
-                let vols: String = list.iter().enumerate().map(|(k, (t, v))| format!("[0:a:{t}]volume={v:.2}[x{k}];")).collect();
+                let vols: String = list.iter().enumerate().map(|(k, (t, v, nr))| format!("[0:a:{t}]{}volume={v:.2}[x{k}];", if *nr { format!("{DENOISE},") } else { String::new() })).collect();
                 let ins: String = (0..list.len()).map(|k| format!("[x{k}]")).collect();
                 c.args(["-filter_complex", &format!("{vols}{ins}amix=inputs={}:normalize=0[mix]", list.len()), "-map", "[mix]"]);
             }
@@ -320,7 +338,7 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
 }
 
 /// Met le fichier dans le presse-papiers (comme un Ctrl+C dans l'Explorateur) : il se colle dans Discord.
-fn copy_file_to_clipboard(path: &Path) {
+pub fn copy_file_to_clipboard(path: &Path) {
     let _ = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -LiteralPath $env:CLIPPY_FILE"])
         .env("CLIPPY_FILE", path)
@@ -365,19 +383,27 @@ fn captures_dir(cfg: &Config) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+fn free_png(dir: &Path, base: &str) -> PathBuf {
+    let names = std::iter::once(format!("{base}.png")).chain((2..).map(|i| format!("{base} ({i}).png")));
+    names.map(|n| dir.join(n)).find(|p| !p.exists()).unwrap()
+}
+
+/// Capture d'écran PNG de `src` (entrée `ddagrab`) dans le dossier Captures.
+pub fn grab(cfg: &Config, src: &str, game: &str) -> Result<PathBuf, String> {
+    let out = free_png(&captures_dir(cfg)?, &format!("{game} {}", crate::win::local_stamp()));
+    let mut c = ffmpeg(cfg);
+    // La première image de ddagrab est toujours noire.
+    c.args(["-f", "lavfi", "-i", src, "-frames:v", "1", "-vf", "trim=start_frame=1,hwdownload,format=bgra,format=rgb24"]).arg(&out);
+    run(c)?;
+    Ok(out)
+}
+
 /// Image PNG (sans perte) de la vidéo à `t` secondes, recadrée si besoin, dans le dossier Captures.
 pub fn snapshot(cfg: &Config, src: &Path, t: f64, crop: Option<Crop>) -> Result<PathBuf, String> {
     let dir = captures_dir(cfg)?;
     let stem = src.file_stem().unwrap_or_default().to_string_lossy();
     let ms = (t.max(0.0) * 1000.0) as u64;
-    let base = format!("{stem} {}-{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000);
-    let mut out = dir.join(format!("{base}.png"));
-    for i in 2.. {
-        if !out.exists() {
-            break;
-        }
-        out = dir.join(format!("{base} ({i}).png"));
-    }
+    let out = free_png(&dir, &format!("{stem} {}-{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000));
     let mut c = ffmpeg(cfg);
     // -ss avant -i : saut rapide puis décodage jusqu'à l'image exacte.
     c.args(["-ss", &format!("{t:.3}"), "-i"]).arg(src).args(["-frames:v", "1"]);
@@ -838,7 +864,7 @@ fn enforce_quota(cfg: &Config, keep: &[PathBuf]) -> usize {
 }
 
 fn side_exts() -> impl Iterator<Item = String> {
-    ["json", "jpg", "wave", "wave2", "tracks"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm")))
+    ["json", "jpg", "wave", "wave2", "tracks", "nr.webm"].into_iter().map(String::from).chain((0..8).map(|i| format!("a{i}.webm")))
 }
 
 /// Effacement définitif de la vidéo et de ses fichiers annexes. Vidéo ouverte ailleurs (VLC…) : rien n'est effacé,
@@ -1021,6 +1047,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Capture de l'écran principal, pas noire : `cargo test screen_grab -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn screen_grab() {
+        let root = std::env::temp_dir().join(format!("clippy-capture-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ffmpeg: Config::load().ffmpeg, ..Default::default() };
+        let t = std::time::Instant::now();
+        let png = grab(&cfg, "ddagrab=output_idx=0:framerate=30:draw_mouse=0:offset_x=100:offset_y=80:video_size=800x600", "essai").unwrap();
+        let took = t.elapsed();
+        let px = Command::new(&cfg.ffmpeg).args(["-v", "error", "-i"]).arg(&png).args(["-pix_fmt", "gray", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+        let _ = std::fs::remove_dir_all(&root);
+        println!("{took:?}, luminosité {}", px.iter().map(|&p| p as u64).sum::<u64>() / px.len() as u64);
+        assert!(px.len() == 800 * 600 && px.iter().any(|&p| p > 40));
+    }
+
+    /// Souffle sur la piste micro, à l'écoute et à l'export : `cargo test denoise -- --ignored --nocapture` (demande ffmpeg).
+    #[test]
+    #[ignore]
+    fn denoise() {
+        let root = std::env::temp_dir().join(format!("clippy-bruit-{}", std::process::id()));
+        let cfg = Config { videos_dir: root.to_string_lossy().into(), ffmpeg: Config::load().ffmpeg, ..Default::default() };
+        let src = cfg.sessions_dir().join("s.webm");
+        let mut c = ffmpeg(&cfg);
+        c.args(["-f", "lavfi", "-i", "testsrc=s=320x180:d=12", "-f", "lavfi", "-i", "anoisesrc=c=pink:r=48000:a=0.02:d=12"]);
+        c.args(["-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:v", "libvpx", "-g", "15", "-c:a", "libopus"]).arg(&src);
+        run(c).unwrap();
+        write_meta(&src, &Meta { duration: 12.0, tracks: vec!["Tout".into(), "Micro".into()], ..Default::default() });
+        extract_tracks(&cfg, &src);
+        let mean = |p: &Path| levels_of(&cfg, p).iter().skip(30).map(|&v| v as f64).sum::<f64>() / 80.0 * 60.0 / 255.0 - 60.0;
+        let mix = |nr| export(&cfg, &[(src.clone(), 0.0, 12.0)], None, "h264", "x", Some(&[(1, 1.0, nr)]), "j", &|_| true).unwrap();
+        let (raw, heard, plain, clean) = (mean(&side(&src, "a1.webm")), mean(&clean_track(&cfg, &src, 1).unwrap()), mean(&mix(false)), mean(&mix(true)));
+        println!("piste {raw:.1} dB, écoute {heard:.1}, export {plain:.1}, export sans bruit {clean:.1}");
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(heard < raw - 8.0 && clean < plain - 8.0);
+    }
+
     use super::{expired, level, unclipped};
 
     #[test]
@@ -1119,7 +1181,7 @@ fn real_exports() {
     let _ = std::fs::remove_file(side(&s, "wave2"));
     let peaks = waveform(&cfg, &s).unwrap();
     println!("wave {} valeurs, {:?}", peaks.len(), t.elapsed());
-    for (mode, tracks) in [("discord", None), ("gif", None), ("h264", Some(vec![(1, 1.0), (3, 0.25)]))] {
+    for (mode, tracks) in [("discord", None), ("gif", None), ("h264", Some(vec![(1, 1.0, false), (3, 0.25, true)]))] {
         let t = std::time::Instant::now();
         let end = if mode == "gif" { 66.0 } else { 300.0 };
         let out = export(&cfg, &[(s.clone(), 60.0, end)], None, mode, mode, tracks.as_deref(), "vodka", &|_| true).unwrap();

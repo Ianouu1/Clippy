@@ -59,7 +59,7 @@ async function backdrop(mine) {
   URL.revokeObjectURL(img.src);
 }
 
-window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, recordKey } }) => {
+window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, recordKey, shotKey } }) => {
   opened = Date.now();
   const mine = ++round, on = status.recording;
   leaving = false;
@@ -70,6 +70,7 @@ window.__TAURI__.event.listen('menu', ({ payload: { status, game, markerKey, rec
   backdrop(mine);
   $('#on').hidden = !on;
   $('#off').hidden = on;
+  for (const k of document.querySelectorAll('.k-shot')) k.textContent = shotKey;
   clearInterval(clock);
   if (on) {
     $('#game').textContent = status.game;

@@ -14,10 +14,14 @@
   <div class="acts2">
     <button class="btn" data-act="marker">Poser un repère <kbd id="k-marker"></kbd></button>
     <button class="btn danger" data-act="toggle">Arrêter <kbd id="k-record"></kbd></button>
+    <button class="btn" data-act="shot">Capture d'écran <kbd class="k-shot"></kbd></button>
   </div>
 </main>
 <main id="off" hidden>
-  <button class="btn primary wide" id="start" data-act="toggle"></button>
+  <div class="acts1">
+    <button class="btn primary" id="start" data-act="toggle"></button>
+    <button class="btn" data-act="shot">Capture d'écran <kbd class="k-shot"></kbd></button>
+  </div>
   <div class="scroll">
     <h4>Écrans</h4><div class="src-list" id="screens"></div>
     <h4>Fenêtres</h4><div class="src-list" id="windows"></div>

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod auto;
 mod config;
 mod covers;
 mod media;
@@ -142,7 +143,7 @@ async fn export_clip(
     crop: Option<media::Crop>,
     mode: String,
     name: String,
-    tracks: Option<Vec<(usize, f64)>>,
+    tracks: Option<Vec<(usize, f64, bool)>>,
 ) -> Result<Vec<PathBuf>, String> {
     let src = owned(&sh, &src)?;
     let cfg = sh.cfg();
@@ -223,6 +224,13 @@ async fn audio_tracks(sh: Sh<'_>, path: PathBuf) -> Result<Vec<Track>, String> {
     let cfg = sh.cfg();
     let t = tauri::async_runtime::spawn_blocking(move || media::extract_tracks(&cfg, &path)).await.map_err(|e| e.to_string())?;
     Ok(t.into_iter().map(|(label, path)| Track { label, path }).collect())
+}
+
+/// Piste du micro sans son bruit, pour l'écouter avant d'exporter.
+#[tauri::command]
+async fn clean_track(sh: Sh<'_>, path: PathBuf, track: usize) -> Result<PathBuf, String> {
+    let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
+    tauri::async_runtime::spawn_blocking(move || media::clean_track(&cfg, &path, track)).await.map_err(|e| e.to_string())?
 }
 
 /// Forme d'onde, 10 valeurs par seconde.
@@ -323,6 +331,7 @@ fn set_config(sh: Sh, config: Config) -> Result<Config, String> {
     let cfg = config.normalized();
     cfg.save().map_err(|e| e.to_string())?;
     apply_autostart(cfg.autostart);
+    auto::setup_cs2(&cfg);
     *sh.cfg.lock().unwrap() = cfg.clone();
     win::reload_hotkeys(sh.hotkey_thread.load(std::sync::atomic::Ordering::SeqCst));
     Ok(cfg)
@@ -520,7 +529,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, default_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, menu::menu_backdrop, set_markers, set_favorite, audio_tracks, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, default_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, menu::menu_backdrop, set_markers, set_favorite, audio_tracks, clean_track, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -558,6 +567,7 @@ fn main() {
             menu::create(&h);
             recorder::warm_up(shared.cfg());
             recorder::spawn(h.clone(), shared.clone());
+            auto::spawn(h.clone(), shared.clone());
             let hu = h.clone();
             std::thread::spawn(move || auto_update(hu));
             #[cfg(debug_assertions)]

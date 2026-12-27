@@ -20,21 +20,22 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - Essai sur la vraie bibliothèque : `cargo test real_covers -- --ignored --nocapture` ; il prend aussi l'icône des programmes ouverts, pour les vidéos d'avant.
 - **Discord** : la limite gratuite est passée de 10 à 20 Mo en août 2026 ([page d'aide](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ)), `DISCORD_BYTES` suit. Un clip de 35 s garde maintenant sa définition au lieu de descendre en 720p.
 
+## Clips automatiques, capture d'écran, bruit du micro (27/12/2026)
+
+- `auto.rs`. LoL : `curl.exe` de Windows lit `https://127.0.0.1:2999/liveclientdata/` toutes les 3 s, seulement pendant un enregistrement de LoL ; l'heure du kill vient du jeu. CS2 : Game State Integration, serveur local sur le port 37591, clé au hasard dans `%APPDATA%\Clippy\cs2-cle.txt`.
+- `add_kill` allonge le clip en cours ; `cut` attend 15 s de plus avant de couper, pour que deux clips ne se chevauchent jamais. Une série plus longue que le tampon est coupée en fin de session. Ni son ni « Clip prêt » : ses boutons prendraient les clics du jeu.
+- **Pas testé** : une vraie partie de LoL ou de CS2. Testés : le format de la documentation de Riot, des messages CS2 imités, et la découpe pendant un vrai enregistrement (`cargo test auto_clip -- --ignored --nocapture`).
+- Valorant : aucun accès officiel aux kills en direct, et Riot bloque la lecture de sa mémoire. Reste à les reconnaître dans l'image, comme EchoClip ; il faut d'abord une partie enregistrée.
+- Capture : `media::grab`. La première image de `ddagrab` est toujours noire, elle est sautée. 0,5 s.
+- Bruit : `DENOISE` (`afftdn`), même filtre à l'écoute (`clean_track`, fichier `.nr.webm`) et à l'export.
+
 ## Ce que font les autres (27/12/2026)
 
 Lu dans leurs README, pas essayé. Rien n'a été copié : Segra, Vice, EchoClip et Gravxd/clippy sont sous GPL.
 
-| Idée | Vue chez | Dans Clippy |
-|---|---|---|
-| Plusieurs touches de clip, une durée chacune | Vice, Snag | n° 8 plus bas |
-| Deux clips d'affilée qui se chevauchent n'en font qu'un | Snag | non |
-| Clip automatique sur les kills | Segra (CS2, LoL, Dota 2, Rocket League, GTA…), EchoClip | n° 15, 16 et 23 |
-| Réglages par jeu | Segra, Gravxd/clippy | n° 12 |
-| Dire « clip ça » au micro | Vice, EchoClip, Gravxd/clippy | non |
-| Sous-titres automatiques en local | Gravxd/clippy, EchoClip | n° 20 |
-| Flouter un nom ou un chat | Gravxd/clippy | non |
-| Corriger le jeu d'un clip | Vice | non |
-| Place prise par jeu | Gravxd/clippy | non |
+- **Refusé par l'utilisateur, à ne pas reproposer** : plusieurs touches de clip, clips rapprochés réunis (à la main), réglages par jeu, coller plusieurs clips, texte et flou, sous-titres, manette, lien de partage, webcam, thèmes.
+- **En attente de sa réponse** : corriger le jeu d'un clip (Vice), place prise par jeu (Gravxd/clippy).
+- **Clip à la voix** (Vice, EchoClip) : pas fait, mesuré avec la reconnaissance vocale de Windows (français, une phrase fixe). 0,5 s de processeur pour 5 min de micro, une centaine de Mo avec PowerShell. Mais une voix de synthèse disant « Clippy, garde ça » est reconnue à 0,68 puis 0,39 de confiance, et 5 min de vraie partie donnent un faux déclenchement à 0,29 : la marge est mince. À essayer avec la voix de l'utilisateur avant de l'ajouter.
 
 ## Saisie des raccourcis (26/12/2026)
 
@@ -230,20 +231,11 @@ Features à ajouter :
 | # | Feature | Comment | Effort |
 |---|---|---|---|
 | 7 | Exclure Clippy de la vidéo | `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` sur le bandeau et la fenêtre | facile |
-| 8 | Plusieurs touches de clip de durées différentes | une entrée par raccourci (15 s… 5 min) sur le tampon existant | facile |
 | 9 | Repère → clip en un clic | bouton sur chaque repère : extrait [t − avant, t + après] | facile |
 | 10 | Capture d'une région de l'écran | fenêtre de sélection, `gfxcapture crop_*` ou `ddagrab offset/video_size` | facile |
 | 11 | Copier n'importe quel clip pour Discord | presse-papiers `CF_HDROP` (aujourd'hui seulement l'export Discord) | facile |
-| 12 | Profils par jeu | mode Clips / Session / Off, qualité, pistes audio par exe | facile |
 | 14 | Push-to-talk micro | hook clavier + gain 0/1 sur la piste micro | moyen |
-| 15 | Clips automatiques League of Legends | API locale `https://127.0.0.1:2999/liveclientdata/eventdata` (ChampionKill…) | moyen |
-| 16 | Clips automatiques CS2 / Dota 2 | Game State Integration : fichier `.cfg` + petit serveur HTTP local | moyen |
-| 17 | Éditeur : texte, vitesse, zoom, musique | `drawtext`, `setpts`/`atempo`, `crop`+`scale`, `amix` | moyen |
-| 18 | Montage de plusieurs clips | concat ffmpeg + ordre dans l'interface | moyen |
-| 19 | Webcam / touches incrustées | `dshow` + `overlay` | moyen |
-| 20 | Sous-titres automatiques | whisper.cpp en local | difficile |
-| 21 | Vertical « facecam + jeu », zoom animé | deux recadrages + `vstack` | difficile |
-| 22 | Timeline multi-pistes avec effets | | difficile |
-| 23 | Clips auto Valorant / Fortnite | lecture du kill-feed (OCR) ou son de kill | difficile, fragile |
+| 16 | Clips automatiques Dota 2 | Game State Integration, comme CS2 dans `auto.rs` | facile |
+| 23 | Clips auto Valorant | reconnaître le kill dans l'image enregistrée ; demande une partie filmée | difficile, fragile |
 
 Hors périmètre (demandent un serveur) : liens de partage, synchro entre appareils, fil social.

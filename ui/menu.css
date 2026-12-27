@@ -5,15 +5,18 @@ body.out { opacity: 0; transition: opacity .14s ease-out; }
 #back.in { opacity: 1; transition: opacity .12s; }
 #back img { display: block; width: 100%; height: 100%; filter: blur(4px) brightness(.65); }
 main { position: fixed; inset: 0; margin: auto; background: var(--bg); border: 1px solid var(--line2); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-#on { width: 420px; height: 124px; }
+#on { width: 420px; height: 164px; }
 #off { width: 700px; height: 480px; }
 .mh { display: flex; align-items: center; gap: 10px; }
 .mh h1 { flex: 1; font-size: 16px; }
 .mh .mono { font-size: 14px; }
 .live { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); }
 .acts2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.acts2 .btn { padding: 10px 12px; }
-.acts2 kbd { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: 12px var(--mono); opacity: .75; }
+.acts2 .btn, .acts1 .btn { padding: 10px 12px; }
+.acts2 [data-act=shot] { grid-column: 1 / -1; }
+.acts1 { display: flex; gap: 10px; }
+.acts1 .btn { flex: 1; }
+kbd { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: 12px var(--mono); opacity: .75; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .src-list { max-height: none; }
 .src-img img:not([src]) { visibility: hidden; }

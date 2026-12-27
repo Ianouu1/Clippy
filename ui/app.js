@@ -489,7 +489,7 @@ $('#src-dlg').addEventListener('click', async e => {
 
 const showHint = () => {
   const c = S.cfg || {};
-  $('#rec').title = $('#hint').textContent = [['menuHotkey', 'menu'], ['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['recordHotkey', 'enregistrer']]
+  $('#rec').title = $('#hint').textContent = [['menuHotkey', 'menu'], ['markerHotkey', 'marqueur'], ['clipHotkey', 'clip'], ['clipEndHotkey', 'fin de clip'], ['shotHotkey', 'capture d\'écran'], ['recordHotkey', 'enregistrer']]
     .filter(([k]) => c[k]).map(([k, l]) => `${c[k]} : ${l}`).join(' · ');
 };
 
@@ -781,8 +781,9 @@ function setupTracks(m) {
   const tr = m.tracks || [], on = tr.length > 1;
   E.trVol = tr.map(l => (l ? 1 : 0));
   E.tw = null;
+  E.nr = false;
   $('#tracks').hidden = $('#tl-split').hidden = !on;
-  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<div class="head" data-i="${i}" tabindex="0" role="slider" aria-label="Volume ${esc(l)}" aria-valuemin="0" aria-valuemax="100" title="Glisser : volume · double-clic : 100 %"><button class="dot" title="Couper / remettre" tabindex="-1"></button><span class="nm">${esc(l)}</span><output></output></div>` : '').join('') : '';
+  $('#tracks').innerHTML = on ? tr.map((l, i) => i && l ? `<div class="head" data-i="${i}" tabindex="0" role="slider" aria-label="Volume ${esc(l)}" aria-valuemin="0" aria-valuemax="100" title="Glisser : volume · double-clic : 100 %"><button class="dot" title="Couper / remettre" tabindex="-1"></button><span class="nm">${esc(l)}</span>${l === 'Micro' ? '<button class="nr" title="Enlever le souffle du micro" aria-pressed="false" tabindex="-1">Sans bruit</button>' : ''}<output></output></div>` : '').join('') : '';
   for (const h of $('#tracks').children) { h.style.setProperty('--c', trColor(+h.dataset.i)); setVol(+h.dataset.i, 1); }
   setSplit();
   drawWave();
@@ -819,6 +820,24 @@ function setVol(i, v) {
   if (E.aud[i - 1]) E.aud[i - 1].volume = V.volume * v;
   drawWave();
 }
+// Micro sans bruit : même filtre à l'écoute et à l'export. La piste nettoyée se calcule la première fois.
+async function toggleNoise(b, i) {
+  if (b.disabled) return;
+  const gen = E.gen, a = E.aud[i - 1], on = !E.nr;
+  if (!a) return;
+  if (on && !b.dataset.src) {
+    b.disabled = true;
+    const p = await call('clean_track', { path: E.m.path, track: i });
+    if (gen !== E.gen) return;
+    b.disabled = false;
+    if (!p) return;
+    Object.assign(b.dataset, { src: convertFileSrc(p), raw: a.src });
+  }
+  E.nr = on;
+  b.setAttribute('aria-pressed', on);
+  a.src = on ? b.dataset.src : b.dataset.raw; // « loadeddata » la recale sur la vidéo
+  a.playbackRate = V.playbackRate;
+}
 const muteTrack = (h, i) => { if (E.trVol[i] > 0) { h.dataset.prev = E.trVol[i]; setVol(i, 0); } else setVol(i, +(h.dataset.prev || 1)); };
 // En-tête = fader : on règle le volume en glissant dessus, la pastille coupe la piste.
 $('#tracks').addEventListener('pointerdown', e => {
@@ -826,12 +845,13 @@ $('#tracks').addEventListener('pointerdown', e => {
   if (!h) return;
   const i = +h.dataset.i;
   if (e.target.closest('.dot')) { muteTrack(h, i); return; }
+  if (e.target.closest('.nr')) { toggleNoise(e.target.closest('.nr'), i); return; }
   const r = h.getBoundingClientRect(), x0 = e.clientX, v0 = E.trVol[i];
   h.setPointerCapture(e.pointerId);
   h.onpointermove = ev => setVol(i, v0 + (ev.clientX - x0) / r.width);
   h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
 });
-$('#tracks').addEventListener('dblclick', e => { const h = e.target.closest('.head'); if (h && !e.target.closest('.dot')) setVol(+h.dataset.i, 1); });
+$('#tracks').addEventListener('dblclick', e => { const h = e.target.closest('.head'); if (h && !e.target.closest('.dot, .nr')) setVol(+h.dataset.i, 1); });
 $('#tracks').addEventListener('keydown', e => {
   const h = e.target.closest('.head'), d = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[e.key];
   if (!h || (d === undefined && e.key !== 'm')) return;
@@ -1363,12 +1383,12 @@ $('#modes').addEventListener('change', onMode);
 function exportArgs(m) {
   const n = E.segs.length;
   const ranges = n ? E.segs.map(s => [...s]) : [[E.inT, E.outT]];
-  // null = piste « Tout » telle quelle ; sinon les pistes à mélanger [indice, volume].
+  // null = piste « Tout » telle quelle ; sinon les pistes à mélanger [indice, volume, sans bruit].
   let tracks = null;
   const nt = m.tracks?.length || 0;
-  if (nt > 1 && mode() !== 'copy' && m.tracks.some((l, i) => i && l && E.trVol[i] !== 1)) {
+  if (nt > 1 && mode() !== 'copy' && (E.nr || m.tracks.some((l, i) => i && l && E.trVol[i] !== 1))) {
     tracks = [];
-    for (let i = 1; i < nt; i++) if (E.trVol[i] > 0) tracks.push([i, E.trVol[i]]);
+    for (let i = 1; i < nt; i++) if (E.trVol[i] > 0) tracks.push([i, E.trVol[i], E.nr && m.tracks[i] === 'Micro']);
   }
   let crop = null;
   if (E.cropOn) {

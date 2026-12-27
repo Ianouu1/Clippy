@@ -13,6 +13,10 @@ pub struct Config {
     pub record_hotkey: String,
     /// Ouvre le menu en jeu.
     pub menu_hotkey: String,
+    /// Capture d'écran, même sans enregistrement.
+    pub shot_hotkey: String,
+    /// Clips automatiques sur les kills (League of Legends, Counter-Strike 2).
+    pub auto_clips: bool,
     /// "last" : les dernières secondes ; "startstop" : 1er appui = début (avec pré-roll), 2e = fin.
     pub clip_mode: String,
     pub clip_before: f64,
@@ -48,6 +52,8 @@ impl Default for Config {
             clip_end_hotkey: String::new(),
             record_hotkey: "Alt+F9".into(),
             menu_hotkey: "F7".into(),
+            shot_hotkey: "Alt+F7".into(),
+            auto_clips: true,
             clip_mode: "last".into(),
             clip_before: 30.0,
             clip_after: 5.0,

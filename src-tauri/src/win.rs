@@ -673,6 +673,7 @@ pub const HOTKEY_CLIP: i32 = 2;
 pub const HOTKEY_RECORD: i32 = 3;
 pub const HOTKEY_CLIP_END: i32 = 4;
 pub const HOTKEY_MENU: i32 = 5;
+pub const HOTKEY_SHOT: i32 = 6;
 
 /// Molette et boutons latéraux (VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2).
 const MOUSE: [i32; 3] = [4, 5, 6];
@@ -708,11 +709,11 @@ fn mouse_loop(thread_id: u32) {
 }
 
 /// Fil des raccourcis globaux, relus à chaque WM_APP. `taken` reçoit ceux que Windows refuse (déjà pris par un autre logiciel).
-pub fn hotkey_loop(keys: impl Fn() -> [String; 5], on_hotkey: impl Fn(i32), taken: impl Fn(Vec<String>), thread_id: &std::sync::atomic::AtomicU32) {
+pub fn hotkey_loop(keys: impl Fn() -> [String; 6], on_hotkey: impl Fn(i32), taken: impl Fn(Vec<String>), thread_id: &std::sync::atomic::AtomicU32) {
     unsafe {
         thread_id.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
         let register = || {
-            let ids = [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END, HOTKEY_MENU];
+            let ids = [HOTKEY_MARKER, HOTKEY_CLIP, HOTKEY_RECORD, HOTKEY_CLIP_END, HOTKEY_MENU, HOTKEY_SHOT];
             // Tous rendus d'abord : deux touches échangées entre elles se gêneraient.
             for id in ids {
                 let _ = UnregisterHotKey(None, id);

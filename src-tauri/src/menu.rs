@@ -68,7 +68,7 @@ pub fn toggle(app: &AppHandle, sh: &Arc<Shared>) {
     let game = win::describe(front).filter(|f| win::is_game(f, &cfg)).map(|f| recorder::game_name(&f.exe));
     // Moitié de la taille : sous le flou, la différence ne se voit pas.
     *BACKDROP.lock().unwrap() = win::thumbnail(0, mon, (mon.right - mon.left) / 2).unwrap_or_default();
-    let _ = app.emit_to("menu", "menu", serde_json::json!({ "status": status, "game": game, "markerKey": cfg.marker_hotkey, "recordKey": cfg.record_hotkey }));
+    let _ = app.emit_to("menu", "menu", serde_json::json!({ "status": status, "game": game, "markerKey": cfg.marker_hotkey, "recordKey": cfg.record_hotkey, "shotKey": cfg.shot_hotkey }));
     unsafe {
         // D'abord sur le bon écran : une échelle différente y change la taille.
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.left, mon.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
@@ -123,6 +123,10 @@ pub fn menu_action(app: AppHandle, sh: tauri::State<Arc<Shared>>, action: String
     let res = match action.as_str() {
         "marker" => {
             recorder::on_hotkey(&app, &sh, win::HOTKEY_MARKER);
+            Ok(())
+        }
+        "shot" => {
+            recorder::on_hotkey(&app, &sh, win::HOTKEY_SHOT);
             Ok(())
         }
         "toggle" => recorder::toggle(&app, &sh).map(drop),

@@ -32,6 +32,29 @@ struct Range {
     start: f64,
     end: f64,
     state: State,
+    /// Clip automatique : nombre de kills dedans (0 = demandé à la main).
+    kills: u32,
+}
+
+/// Clip automatique : gardé avant le premier kill et après le dernier.
+const KILL_BEFORE: f64 = 15.0;
+const KILL_AFTER: f64 = 10.0;
+
+/// Range un kill arrivé à `t` : rend l'indice d'un nouveau clip à couper, ou None s'il allonge le précédent.
+fn add_kill(ranges: &mut Vec<Range>, t: f64, now: f64, n: u32) -> Option<usize> {
+    // `instant_clip` attend KILL_BEFORE de plus avant de couper : d'ici là, deux clips se chevaucheraient.
+    if let Some(r) = ranges.iter_mut().rev().find(|r| r.kills > 0).filter(|r| r.state == State::Busy && now < r.end + KILL_BEFORE) {
+        r.end = r.end.max(t + KILL_AFTER);
+        r.kills += n;
+        return None;
+    }
+    ranges.push(Range { start: (t - KILL_BEFORE).max(0.0), end: t + KILL_AFTER, state: State::Busy, kills: n });
+    Some(ranges.len() - 1)
+}
+
+fn clip_name(game: &str, kills: u32) -> String {
+    let what = match kills { 0 => "clip".into(), 1 => "1 kill".into(), n => format!("{n} kills") };
+    format!("{game} {what} {}", win::local_stamp())
 }
 
 pub struct Rec {
@@ -152,13 +175,18 @@ impl Shared {
         }
     }
 
+    /// Ce programme est-il en train d'être enregistré ?
+    pub fn records(&self, exe: &str) -> bool {
+        self.rec.lock().unwrap().as_ref().is_some_and(|r| r.fg.exe.eq_ignore_ascii_case(exe))
+    }
+
     pub fn recording_path(&self) -> Option<PathBuf> {
         self.rec.lock().unwrap().as_ref().map(|r| r.path.clone())
     }
 }
 
 /// Ajoute une ligne à `clippy.log`, sauf si c'est la même que la précédente ; dit si elle est nouvelle.
-fn log(msg: &str) -> bool {
+pub fn log(msg: &str) -> bool {
     use std::io::Write;
     static LAST: Mutex<String> = Mutex::new(String::new());
     let mut last = LAST.lock().unwrap();
@@ -201,7 +229,7 @@ pub fn spawn(app: AppHandle, sh: Arc<Shared>) {
         std::thread::spawn(move || {
             let keys = || {
                 let c = sh.cfg();
-                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey, c.clip_end_hotkey, c.menu_hotkey]
+                [c.marker_hotkey, c.clip_hotkey, c.record_hotkey, c.clip_end_hotkey, c.menu_hotkey, c.shot_hotkey]
             };
             win::hotkey_loop(keys, |id| on_hotkey(&app, &sh, id), |k| hotkeys_taken(&app, &sh, k), &sh.hotkey_thread);
         });
@@ -350,6 +378,11 @@ pub fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     if id == win::HOTKEY_MENU {
         return crate::menu::toggle(app, sh);
     }
+    if id == win::HOTKEY_SHOT {
+        let (app, sh) = (app.clone(), sh.clone());
+        std::thread::spawn(move || screenshot(&app, &sh));
+        return;
+    }
     let cfg = sh.cfg();
     if id == win::HOTKEY_RECORD {
         let _ = toggle(app, sh);
@@ -402,15 +435,59 @@ pub fn on_hotkey(app: &AppHandle, sh: &Arc<Shared>, id: i32) {
     };
     if let Some((start, end)) = range {
         let mut ranges = rec.ranges.lock().unwrap();
-        ranges.push(Range { start, end, state: State::Busy });
+        ranges.push(Range { start, end, state: State::Busy, kills: 0 });
         let idx = ranges.len() - 1;
         drop(ranges);
-        let (app, cfg, path, game) = (app.clone(), cfg.clone(), rec.path.clone(), rec.game.clone());
-        let (ranges, ended, mon) = (rec.ranges.clone(), rec.ended.clone(), rec.fg.monitor);
-        std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended, mon));
+        cut_later(app, &cfg, rec, idx);
     }
     if cfg.sounds {
         win::play(win::Sound::Mark, cfg.sound_volume);
+    }
+}
+
+fn cut_later(app: &AppHandle, cfg: &Config, rec: &Rec, idx: usize) {
+    let (app, cfg, path, game) = (app.clone(), cfg.clone(), rec.path.clone(), rec.game.clone());
+    let (ranges, ended, mon) = (rec.ranges.clone(), rec.ended.clone(), rec.fg.monitor);
+    std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended, mon));
+}
+
+/// `n` kills annoncés par le jeu `exe` (auto.rs), `ago` secondes plus tôt : un repère, et un clip tant qu'ils s'enchaînent.
+/// Ni son ni bandeau : le joueur est en plein combat.
+pub fn kill(app: &AppHandle, sh: &Shared, exe: &str, n: u32, ago: f64) {
+    let mut guard = sh.rec.lock().unwrap();
+    let Some(rec) = guard.as_mut().filter(|r| r.fg.exe.eq_ignore_ascii_case(exe)) else { return };
+    let now = rec.now();
+    let t = (now - ago).max(0.0);
+    rec.markers.push(t);
+    let new = add_kill(&mut rec.ranges.lock().unwrap(), t, now, n);
+    rec.save_meta(false, None);
+    if let Some(idx) = new {
+        cut_later(app, &sh.cfg(), rec, idx);
+    }
+}
+
+/// Capture de l'écran actif, ou de la seule fenêtre d'un jeu qui n'est pas en plein écran.
+fn screenshot(app: &AppHandle, sh: &Shared) {
+    let (cfg, fg) = (sh.cfg(), win::foreground());
+    let Some(mon) = fg.as_ref().map(|f| f.monitor).or_else(|| win::screens().first().map(|s| s.rect)) else { return };
+    let game = fg.as_ref().map_or_else(|| "Écran".into(), |f| game_name(&f.exe));
+    let area = fg.filter(|f| !f.fullscreen && win::is_game(f, &cfg)).and_then(|f| win::window_area_on(f.hwnd, f.monitor));
+    let crop = area.map(|(x, y, w, h)| format!(":offset_x={x}:offset_y={y}:video_size={w}x{h}")).unwrap_or_default();
+    let res = media::grab(&cfg, &format!("ddagrab=output_idx={}:framerate=30:draw_mouse=0{crop}", win::output_index(mon)), &game);
+    if cfg.sounds {
+        win::play(if res.is_ok() { win::Sound::Mark } else { win::Sound::Error }, cfg.sound_volume);
+    }
+    match res {
+        Ok(png) => {
+            media::copy_file_to_clipboard(&png);
+            if cfg.overlay {
+                crate::overlay::show(app, mon, "clip", "Capture d'écran", "Copiée");
+            }
+        }
+        Err(e) => {
+            log(&format!("capture d'écran ratée : {e}"));
+            crate::overlay::show(app, mon, "end", "Capture d'écran ratée", "");
+        }
     }
 }
 
@@ -812,32 +889,42 @@ fn ring_segments(ring: &Path) -> Vec<(PathBuf, f64, f64)> {
 }
 
 /// Découpe un clip dans le tampon circulaire dès que sa fin est écrite. Sinon il sera coupé en fin de session.
-#[allow(clippy::too_many_arguments)]
-fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool, mon: windows::Win32::Foundation::RECT) {
-    let (start, end) = {
-        let r = &ranges.lock().unwrap()[idx];
-        (r.start, r.end)
-    };
+/// Rend le clip et son nombre de kills (0 = demandé à la main).
+fn cut(cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool) -> Option<(PathBuf, u32)> {
     let ring = ring_dir(session);
     let mut out = None;
     while !ended.load(Ordering::Relaxed) {
         let segs = ring_segments(&ring);
-        if segs.iter().any(|s| s.2 >= end) {
+        // Relu à chaque tour : un clip automatique s'allonge à chaque kill (`add_kill`).
+        let (start, end, kills) = {
+            let r = &ranges.lock().unwrap()[idx];
+            (r.start, r.end, r.kills)
+        };
+        let hold = if kills > 0 { KILL_BEFORE } else { 0.0 };
+        if segs.iter().any(|s| s.2 >= end + hold) {
             let used: Vec<_> = segs.iter().filter(|s| s.2 > start && s.1 < end).collect();
             // Le tampon doit couvrir tout le début du clip (sinon il a déjà été écrasé).
             if used.first().is_some_and(|s| s.1 <= start + 0.5) {
                 let parts: Vec<_> = used.iter().map(|(f, s, e)| (f.clone(), (start - s).max(0.0), end.min(*e) - s)).collect();
-                let name = format!("{game} clip {}", win::local_stamp());
-                out = media::export(cfg, &parts, None, "copy", &name, None, game, &|_| true).ok();
+                out = media::export(cfg, &parts, None, "copy", &clip_name(game, kills), None, game, &|_| true).ok();
             }
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    ranges.lock().unwrap()[idx].state = if out.is_some() { State::Done } else { State::Pending };
-    if let Some(p) = out {
+    let r = &mut ranges.lock().unwrap()[idx];
+    r.state = if out.is_some() { State::Done } else { State::Pending };
+    out.map(|p| (p, r.kills))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn instant_clip(app: &AppHandle, cfg: &Config, session: &Path, game: &str, ranges: &Mutex<Vec<Range>>, idx: usize, ended: &AtomicBool, mon: windows::Win32::Foundation::RECT) {
+    if let Some((p, kills)) = cut(cfg, session, game, ranges, idx, ended) {
         let _ = app.emit("media-changed", ());
-        if cfg.overlay {
+        if cfg.overlay && kills > 0 {
+            // Pas « Clip prêt » : ses boutons prendraient les clics du jeu.
+            crate::overlay::show(app, mon, "clip", "Clip automatique", &if kills == 1 { "1 kill".into() } else { format!("{kills} kills") });
+        } else if cfg.overlay {
             crate::overlay::clip_ready(app, mon, &p);
         }
     }
@@ -875,7 +962,7 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     let real = media::probe_duration(&cfg, &rec.path);
     let duration = real.unwrap_or_else(|| rec.now());
     if let Some(s) = rec.open_clip.take() {
-        rec.ranges.lock().unwrap().push(Range { start: s, end: duration, state: State::Pending });
+        rec.ranges.lock().unwrap().push(Range { start: s, end: duration, state: State::Pending, kills: 0 });
     }
     rec.save_meta(true, real);
     if !whole {
@@ -891,9 +978,9 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     while rec.ranges.lock().unwrap().iter().any(|r| r.state == State::Busy) && Instant::now() < wait {
         std::thread::sleep(Duration::from_millis(200));
     }
-    let pending: Vec<(f64, f64)> = rec.ranges.lock().unwrap().iter().filter(|r| r.state == State::Pending).map(|r| (r.start, r.end.min(duration))).collect();
-    for (s, e) in pending {
-        if let Err(err) = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &format!("{} clip {}", rec.game, win::local_stamp()), None, &rec.game, &|_| true) {
+    let pending: Vec<(f64, f64, u32)> = rec.ranges.lock().unwrap().iter().filter(|r| r.state == State::Pending).map(|r| (r.start, r.end.min(duration), r.kills)).collect();
+    for (s, e, kills) in pending {
+        if let Err(err) = media::export(&cfg, &[(rec.path.clone(), s, e)], None, "copy", &clip_name(&rec.game, kills), None, &rec.game, &|_| true) {
             log(&format!("clip de {} raté : {err}", hms(s)));
             media::clip_failed(&rec.path, s, (e - cfg.clip_after).max(s));
         }
@@ -963,6 +1050,17 @@ mod tests {
     }
 
     #[test]
+    fn kills_in_a_row() {
+        let mut r = vec![];
+        assert_eq!(add_kill(&mut r, 100.0, 101.0, 1), Some(0));
+        r.push(Range { start: 90.0, end: 120.0, state: State::Busy, kills: 0 }); // clip demandé à la main entre-temps
+        assert_eq!(add_kill(&mut r, 120.0, 122.0, 2), None, "le clip d'après commencerait avant la fin du premier");
+        assert_eq!((r[0].start, r[0].end, r[0].kills), (85.0, 130.0, 3));
+        assert_eq!(add_kill(&mut r, 146.0, 146.0, 1), Some(2), "déjà coupé");
+        assert_eq!((r[2].start, r[0].end), (131.0, 130.0));
+    }
+
+    #[test]
     fn free_space() {
         assert!(win::free_space(&std::env::temp_dir()).unwrap() > 0);
         assert_eq!(win::free_space(Path::new("?:\\nulle part")), None, "illisible : on enregistre quand même");
@@ -978,6 +1076,40 @@ mod tests {
         let grab = format!("gfxcapture=hwnd={}:max_framerate=60:width=1920:height=1080", m.hwnd as usize);
         try_ffmpeg(&cfg, &grab, &["-c:v".into(), "wrapped_avframe".into()]).unwrap();
         println!("copie de {} filmée", src.exe);
+    }
+
+    /// Deux kills pendant un vrai enregistrement de l'écran : un seul clip, coupé en pleine partie (~40 s, sans fenêtre ni son).
+    /// `cargo test auto_clip -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn auto_clip() {
+        let dir = std::env::temp_dir().join(format!("clippy-kills-{}", std::process::id()));
+        let cfg = Config { videos_dir: dir.to_string_lossy().into(), ..Config::load() };
+        std::fs::create_dir_all(cfg.sessions_dir().join(".clippy")).unwrap();
+        let s = win::screens().remove(0);
+        let mut rec = start(&cfg, &win::Foreground { hwnd: 0, pid: 0, exe: "essai.exe".into(), monitor: s.rect, fullscreen: true }, None, false).unwrap();
+        let wait = |t| while rec.now() < t { std::thread::sleep(Duration::from_millis(50)) };
+        wait(3.0);
+        assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 3.0, rec.now(), 1), Some(0));
+        let out = std::thread::scope(|sc| {
+            let job = sc.spawn(|| cut(&cfg, &rec.path, &rec.game, &rec.ranges, 0, &rec.ended));
+            wait(8.0);
+            assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 8.0, rec.now(), 1), None);
+            job.join().unwrap()
+        });
+        let at = rec.now();
+        let audio = rec.audio.take().unwrap();
+        std::thread::spawn(move || audio.stop());
+        let t = Instant::now();
+        while rec.child.try_wait().unwrap().is_none() && t.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = rec.child.kill();
+        let (clip, kills) = out.expect("clip coupé pendant la partie");
+        let len = media::probe_duration(&cfg, &clip).unwrap();
+        println!("{} : {len:.1} s, prêt à {at:.1} s", clip.file_name().unwrap().to_string_lossy());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(kills == 2 && (17.0..21.0).contains(&len), "de 0 à 18 s");
     }
 
     /// Enregistre une fenêtre verte immobile qu'on déplace, cache, agrandit et réduit : le milieu de l'image doit rester vert.

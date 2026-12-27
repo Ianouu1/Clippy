@@ -13,7 +13,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 - **Ou au choix** : la flèche à côté d'« Enregistrer » liste les écrans et les fenêtres ouvertes (même réduites),
   avec un aperçu en direct de chacun.
 - **Menu en jeu** (F7, réglable) : s'ouvre par-dessus le jeu, flouté et assombri derrière. Pendant un enregistrement, « Poser un repère »
-  et « Arrêter » ; sinon, enregistrer le jeu ou choisir un écran ou une fenêtre. F7, Échap ou un clic à côté le ferme et
+  et « Arrêter » ; sinon, enregistrer le jeu ou choisir un écran ou une fenêtre. « Capture d'écran » dans les deux cas. F7, Échap ou un clic à côté le ferme et
   rend la main au jeu. Il n'apparaît pas dans les vidéos.
 - **Capture** par `ffmpeg` : `ddagrab` pour un écran, `gfxcapture` pour une fenêtre, suivie jusqu'au bout :
   déplacée, cachée par une autre, sur un autre écran, redimensionnée (l'image garde sa taille de départ, avec des
@@ -57,6 +57,11 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   (1er appui = début avec 10 s ajoutées avant, 2e = fin, ou deux touches séparées ; un clip jamais fermé
   l'est en fin de partie). Le clip est prêt quelques secondes après, découpé dans un tampon de segments de 4 s.
 - **Alt+F9** : démarre / arrête un enregistrement.
+- **Alt+F7 : capture d'écran** PNG dans `Captures`, copiée dans le presse-papiers, même sans enregistrement. Un jeu en fenêtre est capturé seul.
+- **Clip automatique sur les kills** (Réglages → Clips et raccourcis, activé par défaut) : League of Legends et Counter-Strike 2. De 15 s avant le
+  premier kill à 10 s après le dernier ; ceux qui s'enchaînent font un seul clip, et chacun pose un repère. Clippy écoute ce que les jeux
+  annoncent sur le PC, sans lire leur mémoire. Pour CS2, il pose `gamestate_integration_clippy.cfg` dans le dossier du jeu (enlevé si on
+  désactive l'option), lu au lancement suivant de CS2. Rien en match à mort. Pas de Valorant : il n'annonce pas les kills.
 - Raccourci déjà pris par un autre logiciel : signalé par le bandeau et entouré de rouge dans les Réglages.
 
 ## Interface
@@ -67,7 +72,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   toute la journée) et suppression groupée.
 - **Éditeur** (un clic sur un clip ou une session l'ouvre directement) : frise avec forme d'onde, **zoomable à la molette** (Maj+molette pour défiler, Ctrl+0 ou « Tout voir » pour revenir, la frise suit la lecture), temps affiché sous la souris, vidéo qui montre l'image de la coupe pendant qu'on tire une poignée, lecture mise en pause quand une autre fenêtre passe devant Clippy ou qu'on le réduit (elle continue s'il reste visible, ex. sur l'autre écran), annuler / refaire (Ctrl+Z / Ctrl+Y), « Réinitialiser » la sélection, sélection qu'on déplace d'un bloc en la faisant glisser, repères posés (touche en jeu ou + Repère, qui devient − Repère pour supprimer celui où l'on est),
   barre de lecture au survol de la vidéo (repères cliquables dessus), « Garder les 15 s / 30 s / 1 min », sélection en boucle (R),
-  segments multiples exportés à part ou fusionnés, pistes audio dépliables sous la frise (forme d'onde grise ; dépliée, une ligne et une couleur par piste, volume réglé en glissant sur son en-tête, pastille pour la couper), recadrage
+  segments multiples exportés à part ou fusionnés, pistes audio dépliables sous la frise (forme d'onde grise ; dépliée, une ligne et une couleur par piste, volume réglé en glissant sur son en-tête, pastille pour la couper, « Sans bruit » pour enlever le souffle du micro, à l'écoute et à l'export), recadrage
   16:9 / 9:16 / 1:1 / 4:5, capture PNG sans perte (S), raccourcis J/K/L, ← / → (1 s), Maj+← / → (1 image), I/O, N/P/M, F2, F.
 - **Export** (avancement sur le bouton, un clic l'annule) : Rapide (sans réencodage), Compatible (H.264), Léger (AV1), **Discord** (H.264 sous 20 Mo,
   copié dans le presse-papiers : Ctrl+V dans Discord, sans ajouter de clip à la liste ; aussi en un clic sur
