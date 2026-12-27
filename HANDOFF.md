@@ -215,7 +215,6 @@ Montage est son logiciel de montage (`../Montage`, FilmCraft modifié). Les deux
 1. Bouton « Monter » sur un clip ou une sélection : lance `Montage.exe` avec le fichier en argument (il accepte un projet ou des vidéos). À vérifier : ce qui se passe si Montage est déjà ouvert.
 2. Envoyer l'extrait choisi, jamais la session entière : une session de 10 Go prend 32 s à importer et 20 s pour une image, une vidéo de 29 Mo 1 s. Le `.webm` AV1 s'ouvre avec ses pistes de son séparées.
 3. Garder les repères : les poser en marqueurs dans Montage.
-4. Si c'est fait, les lignes 17, 18 et 22 du tableau plus bas deviennent inutiles dans Clippy.
 
 La suite côté montage (assistance de Claude, retours de l'utilisateur) est dans `../Montage/HANDOFF.md`.
 
