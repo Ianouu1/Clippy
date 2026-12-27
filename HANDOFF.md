@@ -29,6 +29,9 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - Valorant, essai sur dix clips d'Outplayed de 2023-2024 : 23 kills sur 23, 3 morts sur 3, aucune fausse alerte (`CLIPPY_VALO=<dossier> cargo test real_valorant -- --ignored --nocapture`). **Pas testé** : le jeu en direct, l'interface d'aujourd'hui, les couleurs pour daltoniens, le suivi d'un coéquipier après la mort.
 - Outplayed s'appuie sur Overwolf (Game Events Provider), dont la documentation liste les évènements sans dire comment ils sont lus. Pas réutilisable sans installer Overwolf.
 - `Meta.events` (kill, death, assist) : à part de `markers`, remplis par `recorder::game_events`, dessinés par `drawMarks` (`.ev`). Assistances de Valorant absentes : aucune des vidéos d'essai n'en montre une du joueur.
+- GTA 6 (`gta.rs`) : après la partie, `deaths` relit les images clés (une toutes les 2 s) et cherche « MORT » / « MORTE » en blanc au centre d'un écran rouge. Pas en direct : un `ddagrab` de plus coûte trop en 4K (voir plus bas). 5 s pour 25 min. Essayé sur les trois morts filmées, en décalant les clips (`CLIPPY_GTA=<dossier>`, images clés toutes les 2 s) ; aucune fausse alerte sur 4 h 15 d'autres vidéos. **Pas testé** : une vraie session, une autre langue, « ARRÊTÉ ».
+- Kills dans GTA 6 : rien à l'écran ne les annonce dans les vidéos disponibles. Pas fait.
+- Valorant : pas suivi au-delà de 1080p, pour la même raison de coût.
 - Réglage `cleanMic` (Son) : état de départ du bouton « Sans bruit » de l'éditeur.
 - Capture : `media::grab`. La première image de `ddagrab` est toujours noire, elle est sautée. 0,5 s.
 - Bruit : `DENOISE` (`afftdn`), même filtre à l'écoute (`clean_track`, fichier `.nr.webm`) et à l'export.

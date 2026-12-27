@@ -27,7 +27,9 @@ pub fn watch(app: &AppHandle, sh: &Arc<Shared>) {
     loop {
         std::thread::sleep(Duration::from_secs(3));
         let cfg = sh.cfg();
-        let Some((out, (x, y, w, h))) = sh.view(EXE).filter(|_| cfg.follows_games()) else {
+        // Au-delà de 1080p, lire l'écran en plus prend trop de puissance au jeu (mesuré en 4K, voir HANDOFF).
+        // shortcut: pas de détection dans ce cas, à chercher dans la vidéo comme `gta.rs` si quelqu'un y joue en 1440p ou 4K.
+        let Some((out, (x, y, w, h))) = sh.view(EXE).filter(|(_, a)| cfg.follows_games() && a.2 * a.3 <= 1920 * 1200) else {
             feed = Feed::default();
             continue;
         };

@@ -4,6 +4,7 @@ mod audio;
 mod auto;
 mod config;
 mod covers;
+mod gta;
 mod media;
 mod menu;
 mod overlay;

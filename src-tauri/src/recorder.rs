@@ -1010,6 +1010,14 @@ pub fn finish(app: &AppHandle, sh: &Shared, mut rec: Rec) {
     // La partie suivante a pu démarrer entre-temps.
     media::cleanup(&cfg, &sh.recording_path().into_iter().chain([rec.path.clone()]).collect::<Vec<_>>());
     let _ = app.emit("media-changed", ());
+    if cfg.game_events && rec.fg.exe.eq_ignore_ascii_case(crate::gta::EXE) {
+        // shortcut: Clippy quitté pendant la recherche, ces morts manquent ; la refaire au démarrage si ça arrive.
+        let found = crate::gta::deaths(&cfg, &rec.path);
+        if !found.is_empty() && rec.path.exists() {
+            media::edit_meta(&rec.path, |m| m.events = found.into_iter().map(|t| (t, media::Event::Death)).collect());
+            let _ = app.emit("media-changed", ());
+        }
+    }
 }
 
 /// Autotest (build debug, `--selftest`) : enregistrement manuel, repère, clip instantané, arrêt, puis quitte.
