@@ -41,14 +41,14 @@ const KILL_BEFORE: f64 = 15.0;
 const KILL_AFTER: f64 = 10.0;
 
 /// Range un kill arrivé à `t` : rend l'indice d'un nouveau clip à couper, ou None s'il allonge le précédent.
-fn add_kill(ranges: &mut Vec<Range>, t: f64, now: f64, n: u32) -> Option<usize> {
+fn add_kill(ranges: &mut Vec<Range>, t: f64, now: f64) -> Option<usize> {
     // `instant_clip` attend KILL_BEFORE de plus avant de couper : d'ici là, deux clips se chevaucheraient.
     if let Some(r) = ranges.iter_mut().rev().find(|r| r.kills > 0).filter(|r| r.state == State::Busy && now < r.end + KILL_BEFORE) {
         r.end = r.end.max(t + KILL_AFTER);
-        r.kills += n;
+        r.kills += 1;
         return None;
     }
-    ranges.push(Range { start: (t - KILL_BEFORE).max(0.0), end: t + KILL_AFTER, state: State::Busy, kills: n });
+    ranges.push(Range { start: (t - KILL_BEFORE).max(0.0), end: t + KILL_AFTER, state: State::Busy, kills: 1 });
     Some(ranges.len() - 1)
 }
 
@@ -67,6 +67,7 @@ pub struct Rec {
     spawned: Instant,
     since: u64,
     markers: Vec<f64>,
+    events: Vec<(f64, media::Event)>,
     ranges: Arc<Mutex<Vec<Range>>>,
     open_clip: Option<f64>,
     ended: Arc<AtomicBool>,
@@ -120,7 +121,7 @@ impl Rec {
         media::edit_meta(&self.path, |m| {
             (m.duration, m.probed) = (duration.unwrap_or(estimate), duration.is_some());
             (m.markers, m.game, m.tracks) = (self.markers.clone(), self.game.clone(), tracks);
-            (m.clipped, m.complete) = (clipped, complete);
+            (m.events, m.clipped, m.complete) = (self.events.clone(), clipped, complete);
         });
     }
 }
@@ -460,19 +461,29 @@ fn cut_later(app: &AppHandle, cfg: &Config, rec: &Rec, idx: usize) {
     std::thread::spawn(move || instant_clip(&app, &cfg, &path, &game, &ranges, idx, &ended, mon));
 }
 
-/// `n` kills annoncés par le jeu `exe` (auto.rs), `ago` secondes plus tôt : un repère, et un clip tant qu'ils s'enchaînent.
+/// Ce qui vient d'arriver au joueur dans `exe` (auto.rs), et depuis combien de secondes. Les kills qui s'enchaînent font un clip.
 /// Ni son ni bandeau : le joueur est en plein combat.
-pub fn kill(app: &AppHandle, sh: &Shared, exe: &str, n: u32, ago: f64) {
+pub fn game_events(app: &AppHandle, sh: &Shared, exe: &str, list: &[(media::Event, f64)]) {
+    if list.is_empty() {
+        return;
+    }
+    let cfg = sh.cfg();
     let mut guard = sh.rec.lock().unwrap();
     let Some(rec) = guard.as_mut().filter(|r| r.fg.exe.eq_ignore_ascii_case(exe)) else { return };
     let now = rec.now();
-    let t = (now - ago).max(0.0);
-    rec.markers.push(t);
-    let new = add_kill(&mut rec.ranges.lock().unwrap(), t, now, n);
-    rec.save_meta(false, None);
-    if let Some(idx) = new {
-        cut_later(app, &sh.cfg(), rec, idx);
+    for &(kind, ago) in list {
+        let t = (now - ago).max(0.0);
+        if cfg.game_events {
+            rec.events.push((t, kind));
+        }
+        if cfg.auto_clips && kind == media::Event::Kill {
+            let new = add_kill(&mut rec.ranges.lock().unwrap(), t, now);
+            if let Some(idx) = new {
+                cut_later(app, &cfg, rec, idx);
+            }
+        }
     }
+    rec.save_meta(false, None);
 }
 
 /// Capture de l'écran actif, ou de la seule fenêtre d'un jeu qui n'est pas en plein écran.
@@ -866,6 +877,7 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         spawned: Instant::now(),
         since: unix_now(),
         markers: vec![],
+        events: vec![],
         ranges: Arc::default(),
         open_clip: None,
         ended: Arc::default(),
@@ -1061,11 +1073,11 @@ mod tests {
     #[test]
     fn kills_in_a_row() {
         let mut r = vec![];
-        assert_eq!(add_kill(&mut r, 100.0, 101.0, 1), Some(0));
+        assert_eq!(add_kill(&mut r, 100.0, 101.0), Some(0));
         r.push(Range { start: 90.0, end: 120.0, state: State::Busy, kills: 0 }); // clip demandé à la main entre-temps
-        assert_eq!(add_kill(&mut r, 120.0, 122.0, 2), None, "le clip d'après commencerait avant la fin du premier");
-        assert_eq!((r[0].start, r[0].end, r[0].kills), (85.0, 130.0, 3));
-        assert_eq!(add_kill(&mut r, 146.0, 146.0, 1), Some(2), "déjà coupé");
+        assert_eq!(add_kill(&mut r, 120.0, 122.0), None, "le clip d'après commencerait avant la fin du premier");
+        assert_eq!((r[0].start, r[0].end, r[0].kills), (85.0, 130.0, 2));
+        assert_eq!(add_kill(&mut r, 146.0, 146.0), Some(2), "déjà coupé");
         assert_eq!((r[2].start, r[0].end), (131.0, 130.0));
     }
 
@@ -1099,11 +1111,11 @@ mod tests {
         let mut rec = start(&cfg, &win::Foreground { hwnd: 0, pid: 0, exe: "essai.exe".into(), monitor: s.rect, fullscreen: true }, None, false).unwrap();
         let wait = |t| while rec.now() < t { std::thread::sleep(Duration::from_millis(50)) };
         wait(3.0);
-        assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 3.0, rec.now(), 1), Some(0));
+        assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 3.0, rec.now()), Some(0));
         let out = std::thread::scope(|sc| {
             let job = sc.spawn(|| cut(&cfg, &rec.path, &rec.game, &rec.ranges, 0, &rec.ended));
             wait(8.0);
-            assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 8.0, rec.now(), 1), None);
+            assert_eq!(add_kill(&mut rec.ranges.lock().unwrap(), 8.0, rec.now()), None);
             job.join().unwrap()
         });
         let at = rec.now();

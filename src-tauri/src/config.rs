@@ -17,6 +17,8 @@ pub struct Config {
     pub shot_hotkey: String,
     /// Clips automatiques sur les kills (League of Legends, Counter-Strike 2, Valorant).
     pub auto_clips: bool,
+    /// Kills, morts et assistances des mêmes jeux, montrés sur la frise.
+    pub game_events: bool,
     /// Micro sans bruit d'office dans l'éditeur ; se change vidéo par vidéo.
     pub clean_mic: bool,
     /// "last" : les dernières secondes ; "startstop" : 1er appui = début (avec pré-roll), 2e = fin.
@@ -44,6 +46,13 @@ pub struct Config {
     pub ffmpeg: String,
 }
 
+impl Config {
+    /// Faut-il suivre ce qui se passe dans les jeux (auto.rs) ?
+    pub fn follows_games(&self) -> bool {
+        self.auto_clips || self.game_events
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         let videos = std::env::var("USERPROFILE").map(|p| format!("{p}\\Videos\\Clippy")).unwrap_or_else(|_| "C:\\Clippy".into());
@@ -56,6 +65,7 @@ impl Default for Config {
             menu_hotkey: "F7".into(),
             shot_hotkey: "Alt+F7".into(),
             auto_clips: true,
+            game_events: true,
             clean_mic: false,
             clip_mode: "last".into(),
             clip_before: 30.0,

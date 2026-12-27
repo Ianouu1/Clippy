@@ -7,11 +7,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 
+/// Ce qui arrive au joueur, d'après le jeu.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Event {
+    Kill,
+    Death,
+    Assist,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Meta {
     pub duration: f64,
     pub markers: Vec<f64>,
+    /// Notés par Clippy, à part des repères : ni comptés, ni à clipper.
+    pub events: Vec<(f64, Event)>,
     pub game: String,
     /// Noms des pistes audio (vide = une seule piste).
     pub tracks: Vec<String>,
@@ -35,7 +46,7 @@ pub struct Meta {
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0, no_room: false }
+        Meta { duration: 0.0, markers: vec![], events: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0, no_room: false }
     }
 }
 
@@ -48,6 +59,7 @@ pub struct Media {
     modified: u64,
     duration: f64,
     thumb: Option<PathBuf>,
+    events: Vec<(f64, Event)>,
     markers: Vec<f64>,
     pub game: String,
     tracks: Vec<String>,
@@ -727,6 +739,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 clipped: meta.clipped,
                 from: meta.from,
                 markers: meta.markers,
+                events: meta.events,
                 game: meta.game,
                 tracks: meta.tracks,
                 favorite: meta.favorite,

@@ -2,7 +2,8 @@
 //! interdite. Dans la liste en haut à droite, une ligne du joueur a un liseré jaune, qui part de son portrait :
 //! à gauche s'il tue, à droite s'il meurt.
 use crate::recorder::{self, Shared, NO_WINDOW};
-use crate::{media, win};
+use crate::media::{self, Event};
+use crate::win;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -26,7 +27,7 @@ pub fn watch(app: &AppHandle, sh: &Arc<Shared>) {
     loop {
         std::thread::sleep(Duration::from_secs(3));
         let cfg = sh.cfg();
-        let Some((out, (x, y, w, h))) = sh.view(EXE).filter(|_| cfg.auto_clips) else {
+        let Some((out, (x, y, w, h))) = sh.view(EXE).filter(|_| cfg.follows_games()) else {
             feed = Feed::default();
             continue;
         };
@@ -41,14 +42,19 @@ pub fn watch(app: &AppHandle, sh: &Arc<Shared>) {
         let mut pipe = child.stdout.take().unwrap();
         let mut img = vec![0; W * H * 3];
         // S'arrête aussi quand le jeu change de résolution : la capture meurt, la boucle la relance.
-        while pipe.read_exact(&mut img).is_ok() && sh.records(EXE) && sh.cfg().auto_clips {
+        while pipe.read_exact(&mut img).is_ok() && sh.records(EXE) && sh.cfg().follows_games() {
             let t = t0.elapsed().as_secs_f64();
             if rounds.ended() {
                 feed.round_end = t;
             }
-            let n = feed.step(t, rows(&img));
-            if n > 0 && win::foreground().is_some_and(|f| f.exe.eq_ignore_ascii_case(EXE)) {
-                recorder::kill(app, sh, EXE, n, 0.75); // apparition de la ligne, puis deux images pour être sûr
+            let (kills, died) = feed.step(t, rows(&img));
+            let mut list = vec![(Event::Kill, 0.75); kills as usize]; // apparition de la ligne, puis deux images pour être sûr
+            if died {
+                list.push((Event::Death, 0.75));
+            }
+            // shortcut: pas d'assistance, aucune vidéo n'en montre une du joueur ; à ajouter dès qu'on en a.
+            if !list.is_empty() && win::foreground().is_some_and(|f| f.exe.eq_ignore_ascii_case(EXE)) {
+                recorder::game_events(app, sh, EXE, &list);
             }
         }
         let _ = child.kill();
@@ -122,7 +128,8 @@ struct Feed {
 }
 
 impl Feed {
-    fn step(&mut self, t: f64, now: (Vec<usize>, bool)) -> u32 {
+    /// Nouveaux kills, et mort à l'instant ?
+    fn step(&mut self, t: f64, now: (Vec<usize>, bool)) -> (u32, bool) {
         // shortcut: ranimé en cours de round, ses kills ne comptent plus jusqu'au suivant ; comparer le pseudo si ça gêne.
         if self.dead.is_some_and(|d| t - d > 150.0 || (self.round_end > d - 3.0 && t > self.round_end + 5.0)) {
             self.dead = None;
@@ -134,7 +141,7 @@ impl Feed {
         if died {
             (self.dead, self.died) = (Some(t), Some(t));
         }
-        n
+        (n, died)
     }
 }
 
@@ -224,7 +231,7 @@ mod tests {
         let mut t = 0.0;
         let mut go = |f: &mut Feed, k: &[usize], d: bool, dt: f64| {
             t += dt;
-            f.step(t, (k.to_vec(), d))
+            f.step(t, (k.to_vec(), d)).0
         };
         assert_eq!(go(&mut f, &[200], false, 0.25), 0, "une seule image");
         assert_eq!(go(&mut f, &[201], false, 0.25), 1);
@@ -250,11 +257,11 @@ mod tests {
             let (mut f, mut log) = (Feed::default(), vec![]);
             for (i, img) in out.stdout.chunks_exact(W * H * 3).enumerate() {
                 let t = i as f64 / FPS;
-                let was = f.dead;
-                for _ in 0..f.step(t, rows(img)) {
+                let (n, died) = f.step(t, rows(img));
+                for _ in 0..n {
                     log.push(format!("kill {t:.1}"));
                 }
-                if f.dead != was {
+                if died {
                     log.push(format!("mort {t:.1}"));
                 }
             }

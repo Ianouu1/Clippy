@@ -1033,6 +1033,17 @@ function drawMarks() {
     x.style.width = pct(e - s);
     box.append(x);
   }
+  // Notés par le jeu : à part des repères (ni liste, ni N/P, ni compteur).
+  for (const [t, kind] of E.m.events || []) {
+    const b = document.createElement('button');
+    b.className = 'ev ' + kind;
+    b.tabIndex = -1;
+    b.dataset.t = t;
+    [b.textContent, b.title] = { kill: ['K', 'Kill'], death: ['D', 'Mort'], assist: ['A', 'Assistance'] }[kind];
+    b.title += ` à ${fmtDur(t)}`;
+    b.style.left = pct(t);
+    box.append(b);
+  }
   // Numérotés sur la frise dans le même ordre que la liste dessous.
   for (const [i, t] of ms.entries()) {
     const b = document.createElement('button');
@@ -1185,6 +1196,8 @@ tl.addEventListener('pointerdown', e => {
   if (!E.dur) return;
   const mk = e.target.closest('.mk');
   if (mk) return jumpMarker(+mk.dataset.t);
+  const ev = e.target.closest('.ev');
+  if (ev) return seek(+ev.dataset.t - 2); // la sélection ne bouge pas
   // Sélection = toute la vidéo (rien de choisi) : glisser dedans fait défiler la lecture, comme avant.
   const whole = E.inT <= 0 && E.outT >= E.dur;
   E.drag = e.target.dataset.h || (e.target.id === 'tl-range' && !whole ? 'move' : 'seek');

@@ -59,10 +59,12 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
 - **Alt+F9** : démarre / arrête un enregistrement.
 - **Alt+F7 : capture d'écran** PNG dans `Captures`, copiée dans le presse-papiers, même sans enregistrement. Un jeu en fenêtre est capturé seul.
 - **Clip automatique sur les kills** (Réglages → Clips et raccourcis, activé par défaut) : League of Legends, Counter-Strike 2 et Valorant. De 15 s avant le
-  premier kill à 10 s après le dernier ; ceux qui s'enchaînent font un seul clip, et chacun pose un repère. Clippy ne lit jamais la
+  premier kill à 10 s après le dernier ; ceux qui s'enchaînent font un seul clip. Clippy ne lit jamais la
   mémoire des jeux : LoL et CS2 annoncent leurs kills sur le PC ; pour Valorant, il regarde la liste des kills en haut à droite de l'écran. Pour CS2, il pose `gamestate_integration_clippy.cfg` dans le dossier du jeu (enlevé si on
-  désactive l'option), lu au lancement suivant de CS2. Rien en match à mort sur CS2. Sur Valorant,
+  désactive cette option et la suivante), lu au lancement suivant de CS2. Rien en match à mort sur CS2. Sur Valorant,
   les kills des coéquipiers que tu regardes une fois mort ne comptent pas.
+- **Kills, morts et assistances sur la frise** (mêmes jeux, réglage à part, activé par défaut) : K, D et A en haut de la frise de l'éditeur. Un clic y va.
+  Ce ne sont pas des repères : ni compteur, ni liste, ni touches N / P, ni alerte avant suppression. Pas d'assistances sur Valorant.
 - Raccourci déjà pris par un autre logiciel : signalé par le bandeau et entouré de rouge dans les Réglages.
 
 ## Interface
