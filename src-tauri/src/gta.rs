@@ -8,7 +8,7 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Stdio;
 
-pub const EXE: &str = "vodka.exe";
+pub const EXES: [&str; 2] = ["vodka.exe", "tequila.exe"];
 const W: usize = 320;
 const H: usize = 180;
 /// Secondes entre deux images lues : l'écart des images clés de Clippy, les seules décodées. L'écran de mort dure plus de 3 s.

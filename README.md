@@ -66,7 +66,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   les kills des coéquipiers que tu regardes une fois mort ne comptent pas.
 - **Kills, morts et assistances sur la frise** (mêmes jeux, réglage à part, activé par défaut) : K, D et A en haut de la frise de l'éditeur. Un clic y va.
   Ce ne sont pas des repères : ni compteur, ni liste, ni touches N / P, ni alerte avant suppression. Pas d'assistances sur Valorant.
-  GTA 6 (`vodka.exe`, en français) : les morts seulement, cherchées dans la vidéo une fois la partie finie. Valorant au-delà de 1080p : rien n'est suivi.
+  GTA 6 (`vodka.exe` ou `tequila.exe`, en français) : les morts seulement, cherchées dans la vidéo une fois la partie finie. Valorant au-delà de 1080p : rien n'est suivi.
 - Raccourci déjà pris par un autre logiciel : signalé par le bandeau et entouré de rouge dans les Réglages.
 
 ## Interface
