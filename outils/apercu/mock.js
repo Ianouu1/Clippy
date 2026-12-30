@@ -79,3 +79,4 @@ if (MODE0 === 'purge') later(() => { document.getElementById('to-trash').click()
 if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 'pistes2' ? '1' : '0'; later(() => { go('sessions'); later(() => { document.querySelectorAll('#sessions .thumb, .card .thumb')[1]?.click(); }, 100); }); }
 // Le retour depuis une session montre la grille.
 if (MODE0 === 'session-retour') later(() => { go('sessions'); later(() => document.getElementById('ed-back').click(), 300); });
+if (MODE0 === 'sel-bas') later(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); document.getElementById('list').scrollTop = 1e6; });
