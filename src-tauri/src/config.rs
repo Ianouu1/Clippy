@@ -42,11 +42,15 @@ pub struct Config {
     pub sound_volume: u32,
     /// Bandeau en jeu au début et à la fin d'un enregistrement.
     pub overlay: bool,
+    /// « auto » ou un encodeur de `ENCODERS`, essayé en premier.
     pub encoder: String,
     pub ffmpeg: String,
     /// « userhash » du compte catbox.moe, pour les liens des clips.
     pub catbox_key: String,
 }
+
+/// Encodeurs proposés dans les Réglages.
+pub const ENCODERS: [&str; 7] = ["av1_nvenc", "av1_amf", "vp9_qsv", "h264_nvenc", "h264_amf", "h264_qsv", "libx264"];
 
 impl Config {
     /// Faut-il suivre ce qui se passe dans les jeux (auto.rs) ?
@@ -100,7 +104,7 @@ impl Default for Config {
             sounds: true,
             sound_volume: 50,
             overlay: true,
-            encoder: "av1_nvenc".into(),
+            encoder: "auto".into(),
             ffmpeg: "ffmpeg".into(),
             catbox_key: String::new(),
         }
@@ -183,6 +187,9 @@ impl Config {
         self.clip_preroll = self.clip_preroll.clamp(0.0, 120.0);
         if self.clip_mode != "startstop" {
             self.clip_mode = "last".into();
+        }
+        if !ENCODERS.contains(&self.encoder.as_str()) {
+            self.encoder = "auto".into();
         }
         self.fps = self.fps.clamp(15, 240);
         self.quality = self.quality.clamp(10, 51);

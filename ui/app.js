@@ -1555,6 +1555,11 @@ async function openSettings() {
   fillForm(S.cfg);
   showClipMode();
   showTaken(await call('taken_keys'));
+  // Seulement ce que ce PC sait faire ; un choix qu'il n'a pas vaut Automatique, et c'est ce que fait l'enregistrement.
+  const enc = F.elements.encoder, works = await call('list_encoders');
+  if (!works) return;
+  for (const o of enc.options) o.hidden = o.value !== 'auto' && !works.includes(o.value);
+  if (enc.selectedOptions[0]?.hidden) enc.value = 'auto';
 }
 
 const showClipMode = () => {

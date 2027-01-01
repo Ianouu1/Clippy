@@ -11,6 +11,11 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - **Compiler, installer, relancer :** `outils/maj.ps1` fait tout (pull GitHub, `cargo tauri build --no-bundle` ~25 s grâce au LTO léger, exe copié dans `dist/` hors git et par-dessus l'installé ; installeur `/S` seulement s'il n'est pas encore installé ; relance de `%LOCALAPPDATA%\Clippy\clippy.exe`, la copie qui tourne au quotidien). Bouton « Mettre à jour » dans Réglages → Système ; Clippy le lance aussi tout seul toutes les 2 min s'il est au repos et que le code local ou GitHub est plus récent que lui (`auto_update` dans `main.rs`, une tentative par version, notée dans `%APPDATA%\Clippy\maj-tentee.txt`). Sur le PC de jeu, le lancer depuis l'app Claude a installé au bon endroit ; sur le portable, passer par `run_in_terminal` (voir ligne suivante).
 - **Après chaque changement : réinstaller ET relancer Clippy**, l'utilisateur le veut systématiquement : `clippy.exe --update` (voir `CLAUDE.md`). Depuis l'app Claude, lancer l'installeur dans le terminal de l'utilisateur (`run_in_terminal`) : un process lancé par Claude voit un `%LOCALAPPDATA%` virtualisé, et l'installation atterrirait dans le dossier privé de l'app Claude au lieu du vrai `%LOCALAPPDATA%\Clippy`.
 
+## Choix de l'encodeur (01/01/2027)
+
+- `Config.encoder` : « auto » ou un nom de `config::ENCODERS` (toute autre valeur redevient « auto »). `encoder_candidates` met le choix en tête et garde les autres en secours ; les exports suivent le même côté (`media::same_side`).
+- La liste des Réglages cache ce que le PC ne sait pas faire (`media::encoders`, essais en parallèle, ~0,5 s). Essai réel : `cargo test encoder_real -- --ignored --nocapture`, fait sur une carte NVIDIA seulement ; AMD et Intel **pas testés** ici.
+
 ## Lien public d'un clip (01/01/2027)
 
 - `link.rs` : `share` (copie → envoi → `Meta.link` → presse-papiers) et `unshare`, par le `curl.exe` de Windows vers [l'API de Catbox](https://catbox.moe/tools.php). La clé (`Config.catbox_key`) passe par l'entrée standard de curl, jamais en argument.

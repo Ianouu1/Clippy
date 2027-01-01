@@ -118,6 +118,30 @@ pub fn ffmpeg(cfg: &Config) -> Command {
     c
 }
 
+fn encoder_works(cfg: &Config, encoder: &str) -> bool {
+    let mut c = ffmpeg(cfg);
+    c.args(["-f", "lavfi", "-i", "color=s=256x256", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", encoder, "-f", "null", "-"]);
+    run(c).is_ok()
+}
+
+/// Encodeurs des Réglages que ce PC sait faire tourner.
+pub fn encoders(cfg: &Config) -> Vec<&'static str> {
+    std::thread::scope(|s| {
+        let tries = crate::config::ENCODERS.map(|e| (e, s.spawn(move || encoder_works(cfg, e))));
+        tries.into_iter().filter_map(|(e, t)| t.join().unwrap_or(false).then_some(e)).collect()
+    })
+}
+
+/// Encodeur d'export du même côté (NVIDIA, AMD, Intel ou processeur) que celui des Réglages.
+fn same_side(cfg: &Config, codec: &str) -> String {
+    match (cfg.encoder.rsplit_once('_'), codec) {
+        (Some((_, side)), _) => format!("{codec}_{side}"),
+        (None, "av1") if cfg.encoder == "libx264" => "libsvtav1".into(),
+        (None, _) if cfg.encoder == "libx264" => "libx264".into(),
+        _ => format!("{codec}_nvenc"),
+    }
+}
+
 /// Premier encodeur de la liste qui marche vraiment sur ce PC (essai sur une image), retenu pour la suite.
 fn pick_encoder(cfg: &Config, list: &[&str]) -> String {
     static SEEN: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(vec![]);
@@ -125,12 +149,7 @@ fn pick_encoder(cfg: &Config, list: &[&str]) -> String {
     if let Some((_, e)) = SEEN.lock().unwrap().iter().find(|s| s.0 == key) {
         return e.clone();
     }
-    let ok = |e: &&&str| {
-        let mut c = ffmpeg(cfg);
-        c.args(["-f", "lavfi", "-i", "color=s=256x256", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", e, "-f", "null", "-"]);
-        run(c).is_ok()
-    };
-    let e = list.iter().find(ok).unwrap_or(&list[list.len() - 1]).to_string();
+    let e = list.iter().find(|e| encoder_works(cfg, e)).unwrap_or(&list[list.len() - 1]).to_string();
     SEEN.lock().unwrap().push((key, e.clone()));
     e
 }
@@ -359,7 +378,7 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
             }
         }
     }
-    let h264 = pick_encoder(cfg, &[&cfg.encoder.replace("av1", "h264"), "h264_nvenc", "h264_amf", "h264_qsv", "libx264"]);
+    let h264 = pick_encoder(cfg, &[&same_side(cfg, "h264"), "h264_nvenc", "h264_amf", "h264_qsv", "libx264"]);
     let nvenc = h264.contains("nvenc");
     match mode {
         "copy" => {}
@@ -382,7 +401,7 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
             c.args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]);
         }
         _ => {
-            let av1 = pick_encoder(cfg, &[&cfg.encoder, "av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"]);
+            let av1 = pick_encoder(cfg, &[&same_side(cfg, "av1"), "av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"]);
             c.args(["-c:v", &av1]);
             match av1.as_str() {
                 a if a.contains("nvenc") => drop(c.args(["-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", &cfg.quality.to_string(), "-b:v", "0"])),
@@ -1073,6 +1092,13 @@ mod tests {
             println!("{l:>10} : {} valeurs, max {}", v.len(), v.iter().max().unwrap_or(&0));
         }
         println!("{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn export_follows_encoder_choice() {
+        let side = |e: &str, codec| same_side(&Config { encoder: e.into(), ..Default::default() }, codec);
+        assert_eq!([side("vp9_qsv", "h264"), side("h264_amf", "av1")], ["h264_qsv", "av1_amf"]);
+        assert_eq!([side("libx264", "h264"), side("libx264", "av1"), side("auto", "av1")], ["libx264", "libsvtav1", "av1_nvenc"]);
     }
 
     #[test]

@@ -655,15 +655,9 @@ fn encoder_candidates(cfg: &Config, big: bool) -> Vec<Vec<String>> {
     let q = cfg.quality.to_string();
     let enc = |pre: &str| {
         let mut a: Vec<&str> = if pre.is_empty() { vec![] } else { vec!["-filter:v", pre] };
-        a.extend(["-c:v", &cfg.encoder]);
-        if cfg.encoder.contains("nvenc") {
-            // Qualité constante, plafonnée pour les scènes très chargées. Mesuré sur GTA : CQ 34 ≈ 10 Mb/s, VMAF 88.
-            let (preset, tune) = if big { ("p1", "ll") } else { ("p5", "hq") };
-            a.extend(["-preset", preset, "-tune", tune, "-rc", "vbr", "-cq", &q, "-b:v", "0", "-maxrate", "20M", "-bufsize", "40M"]);
-        } else {
-            // shortcut: réglages qualité seulement pour NVENC, à étendre si un jour GPU AMD/Intel.
-            a.extend(["-b:v", "0"]);
-        }
+        // Qualité constante, plafonnée pour les scènes très chargées. Mesuré sur GTA : CQ 34 ≈ 10 Mb/s, VMAF 88.
+        let (preset, tune) = if big { ("p1", "ll") } else { ("p5", "hq") };
+        a.extend(["-c:v", "av1_nvenc", "-preset", preset, "-tune", tune, "-rc", "vbr", "-cq", &q, "-b:v", "0", "-maxrate", "20M", "-bufsize", "40M"]);
         a.into_iter().map(String::from).collect::<Vec<_>>()
     };
     let own = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -671,7 +665,7 @@ fn encoder_candidates(cfg: &Config, big: bool) -> Vec<Vec<String>> {
     let qh = cfg.quality.saturating_sub(10).max(1).to_string();
     // Couleurs BT.709 déclarées : sinon le flux se dit RVB (gbr) et la lecture dans Clippy vire au violet.
     const QSV: &str = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_color_primaries=bt709:out_color_transfer=bt709:out_range=tv";
-    vec![
+    let mut all = vec![
         // Cas normal : la carte qui affiche l'écran encode elle-même, l'image reste sur le GPU.
         enc(""),
         // AMD RX 7000+ : AV1 sur la carte, sans copie.
@@ -688,7 +682,10 @@ fn encoder_candidates(cfg: &Config, big: bool) -> Vec<Vec<String>> {
         own(&["-filter:v", "hwdownload,format=bgra", "-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", &qh, "-b:v", "0", "-maxrate", "30M"]),
         // Dernier recours, sans encodeur matériel : processeur, le plus léger possible (≈ 1 à 2 cœurs en 1080p60).
         own(&["-filter:v", "hwdownload,format=bgra,format=yuv420p", "-c:v", "libx264", "-preset", "superfast", "-crf", &qh]),
-    ]
+    ];
+    // L'encodeur choisi dans les Réglages d'abord (tri stable) ; s'il refuse la source, les autres prennent le relais.
+    all.sort_by_key(|a| !a.contains(&cfg.encoder));
+    all
 }
 
 /// Conteneur de la session selon l'encodeur retenu : (extension, format ffmpeg).
@@ -1244,6 +1241,34 @@ mod tests {
         seen.push(win::covered(player));
         let _ = (a.kill(), b.kill());
         assert_eq!(seen, [true, false, true], "devant, à côté, réduite");
+    }
+
+    /// Le choix des Réglages passe en premier et les autres restent en secours ; « auto » garde l'ordre habituel.
+    #[test]
+    fn encoder_choice_first() {
+        let list = |e: &str| encoder_candidates(&Config { encoder: e.into(), ..Default::default() }, false);
+        let auto = list("auto");
+        assert!(auto[0].contains(&"av1_nvenc".into()));
+        for e in crate::config::ENCODERS {
+            let l = list(e);
+            assert!(l[0].contains(&e.to_string()) && l.len() == auto.len(), "{e}");
+        }
+    }
+
+    /// Chaque choix proposé sur ce PC, essayé sur l'écran : `cargo test encoder_real -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn encoder_real() {
+        let mut cfg = Config::load();
+        let t = Instant::now();
+        let works = media::encoders(&cfg);
+        println!("{works:?} en {:?}", t.elapsed());
+        let src = "ddagrab=output_idx=0:framerate=60";
+        for e in works {
+            cfg.encoder = e.into();
+            let v = video_args(&cfg, src, src, false);
+            println!("{e} -> {} ({})", v[v.iter().position(|a| a == "-c:v").unwrap() + 1], container(&v).0);
+        }
     }
 
     /// Dépend de l'écran branché : `cargo test screen_probe -- --ignored --nocapture`.

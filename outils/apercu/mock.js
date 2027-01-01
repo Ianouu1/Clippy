@@ -34,6 +34,7 @@ window.__TAURI__ = {
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
       get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', shotHotkey: 'Alt+F7', autoClips: true, gameEvents: true, cleanMic: true, menuHotkey: 'F7', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', catboxKey: 'abc', clipPreroll: 10 },
       list_mics: [],
+      list_encoders: ['av1_nvenc', 'h264_nvenc', 'libx264'],
       share_discord: null, share_link: 'https://files.catbox.moe/abc.mp4', unshare_link: null,
       audio_tracks: [],
       track_waves: [[], ...[1, 2, 3, 4].map(k => Array.from({ length: 43540 }, (_, i) => Math.max(0, Math.min(255, 90 + 60 * Math.sin(i / (300 * k)) + 50 * Math.random())) | 0))],
