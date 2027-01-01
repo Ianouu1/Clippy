@@ -131,12 +131,12 @@ const meta = (m, sub, max) => `<div class="meta"><div class="name" title="${esc(
 const UP = new Map();
 const upNote = p => `<span class="note up"><b>Mise en ligne… ${p} %</b><i style="width:${p}%"></i></span>`;
 
-const card = (m, i, max) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
+const card = (m, i, max) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}${m.link ? ' online' : ''}" data-i="${i}"${m.link ? ' title="En ligne"' : ''}>
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur"${m.no_room ? ' title="Pas assez de place pour réparer la fin coupée : nouvel essai au prochain démarrage de Clippy"' : ''}>${m.recording ? '● REC' : m.no_room ? 'À réparer' : m.duration ? fmtDur(m.duration) : ''}</span>
 ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
 ${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}
-${m.link ? '<span class="badge online" title="Visible par toute personne qui a le lien">En ligne</span>' : ''}${UP.has(m.path) ? upNote(UP.get(m.path)) : ''}</div>
+${UP.has(m.path) ? upNote(UP.get(m.path)) : ''}</div>
 ${meta(m, (m.game && !m.name.startsWith(m.game) ? esc(m.game) + ' · ' : '') + fmtDate(m.modified), max)}
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
 <div class="acts">${S.list === 'clips' ? `<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button><button class="txt" data-act="link" title="${m.link ? 'Copier le lien' : 'Mettre en ligne sur Catbox et copier le lien'}">Lien</button>` : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
