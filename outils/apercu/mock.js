@@ -3,7 +3,7 @@ const mk = (name, game, ago, dur, size, thumb, extra = {}) => ({ path: 'C:/v/' +
 const clips = [
   mk('Le saut du toit', 'vodka', 600, 34, 48e6, 't10.jpg', { markers: [3, 9] }),
   mk('Course poursuite', 'vodka', 3000, 41, 61e6, 't20.jpg', { favorite: true }),
-  mk('Clip 19-12', 'vodka', 7000, 30, 39e6, 't30.jpg'),
+  mk('Clip 19-12', 'vodka', 7000, 30, 39e6, 't30.jpg', { link: 'https://files.catbox.moe/abc.mp4' }),
   mk('Braquage raté', 'vodka', 79000, 58, 80e6, 't40.jpg', { from: [Math.round(now - 80000), 2000, 2058] }),
   mk('Drift', 'vodka', 78000, 22, 30e6, 't50.jpg', { from: [Math.round(now - 80000), 9000, 9022] }),
   mk('Dérapage', 'vodka', 95000, 22, 30e6, 't50.jpg'),
@@ -83,5 +83,6 @@ if (MODE0 === 'session-retour') later(() => { go('sessions'); later(() => docume
 if (MODE0 === 'sel-bas') later(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); document.getElementById('list').scrollTop = 1e6; });
 // Bouton Lien : envoi fini sur la 1re carte ; systeme = onglet Système ; lien-menu = menu d'un clip en ligne.
 if (MODE0 === 'lien') later(() => document.querySelector('[data-act=link]').click());
+if (MODE0 === 'envoi') later(() => { linkProgress(clips[0].path, 62); });
 if (MODE0 === 'lien-menu') later(() => { clips[0].link = 'https://files.catbox.moe/abc.mp4'; document.querySelector('[data-act=more]').click(); });
 if (MODE0 === 'systeme') later(() => { go('settings'); later(() => document.querySelector('[data-sec=s-sys]').click()); });

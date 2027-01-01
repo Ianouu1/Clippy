@@ -19,6 +19,7 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 ## Lien public d'un clip (01/01/2027)
 
 - `link.rs` : `share` (copie → envoi → `Meta.link` → presse-papiers) et `unshare`, par le `curl.exe` de Windows vers [l'API de Catbox](https://catbox.moe/tools.php). La clé (`Config.catbox_key`) passe par l'entrée standard de curl, jamais en argument.
+- Avancement : barre `-#` de curl lue sur sa sortie d'erreur (`link::percent`), événement `link-progress`, gardé dans `UP` (`app.js`) pour survivre à une liste redessinée. Aperçu : modes `envoi` et `lien`.
 - `media::public_copy` : MP4 sans réencodage, image et piste 0 seulement, métadonnées enlevées. Les pistes Micro et Discord ne doivent jamais partir.
 - Retrait : réussi si Catbox répond « success » ou si l'adresse rend 404 ; sinon le lien est gardé et l'erreur affichée.
 - Sites écartés : YouTube (vidéos d'une appli non validée bloquées en privé), Streamable (réencode, pas d'API d'envoi officielle), Snipp (50 Mo par clip), Cloudflare R2 (plus long à régler).

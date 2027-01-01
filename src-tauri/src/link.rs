@@ -2,7 +2,7 @@
 use crate::config::Config;
 use crate::media::{self, edit_meta, read_meta};
 use crate::recorder::NO_WINDOW;
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -12,9 +12,9 @@ const FILES: &str = "https://files.catbox.moe/";
 /// Limite de Catbox par fichier.
 const MAX_BYTES: u64 = 200_000_000;
 
-/// Lien du clip, mis en ligne au besoin, et copié dans le presse-papiers.
-pub fn share(cfg: &Config, path: &Path) -> Result<String, String> {
-    let url = publish(cfg, path, API)?;
+/// Lien du clip, mis en ligne au besoin, et copié dans le presse-papiers. `progress` reçoit le pourcentage envoyé.
+pub fn share(cfg: &Config, path: &Path, progress: &dyn Fn(u32)) -> Result<String, String> {
+    let url = publish(cfg, path, API, progress)?;
     media::copy_text_to_clipboard(&url);
     Ok(url)
 }
@@ -29,7 +29,7 @@ pub fn unshare(cfg: &Config, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn publish(cfg: &Config, path: &Path, api: &str) -> Result<String, String> {
+fn publish(cfg: &Config, path: &Path, api: &str, progress: &dyn Fn(u32)) -> Result<String, String> {
     // Un envoi à la fois : un deuxième clic sur le même clip attend, puis retrouve le lien du premier.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -44,7 +44,7 @@ fn publish(cfg: &Config, path: &Path, api: &str) -> Result<String, String> {
         if size > MAX_BYTES {
             return Err(format!("Clip trop lourd pour Catbox : {} Mo, 200 au maximum", size.div_ceil(1_000_000)));
         }
-        post(cfg, api, &[("reqtype", "fileupload")], Some(&tmp))
+        post(cfg, api, &[("reqtype", "fileupload")], Some(&tmp), progress)
     });
     let _ = std::fs::remove_file(&tmp);
     let url = sent?;
@@ -62,7 +62,7 @@ fn publish(cfg: &Config, path: &Path, api: &str) -> Result<String, String> {
 
 fn delete(cfg: &Config, url: &str, api: &str) -> Result<(), String> {
     let name = url.strip_prefix(FILES).ok_or("Lien inconnu")?;
-    let res = post(cfg, api, &[("reqtype", "deletefiles"), ("files", name)], None);
+    let res = post(cfg, api, &[("reqtype", "deletefiles"), ("files", name)], None, &|_| ());
     if res.as_ref().is_ok_and(|r| r.to_lowercase().contains("success")) || gone(url) {
         return Ok(());
     }
@@ -83,14 +83,14 @@ fn curl() -> Command {
 }
 
 /// Envoie un formulaire à Catbox et rend sa réponse. La clé passe par l'entrée standard : les arguments d'un programme sont visibles des autres.
-fn post(cfg: &Config, api: &str, fields: &[(&str, &str)], file: Option<&Path>) -> Result<String, String> {
+fn post(cfg: &Config, api: &str, fields: &[(&str, &str)], file: Option<&Path>, progress: &dyn Fn(u32)) -> Result<String, String> {
     let key = &cfg.catbox_key;
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Clé Catbox absente ou incorrecte (Réglages, Système)".into());
     }
     let mut c = curl();
     // Pas de durée maximale, seulement l'arrêt d'un envoi bloqué : une connexion lente doit finir.
-    c.args(["-sS", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "120", "--config", "-"]);
+    c.args(["-#", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "120", "--config", "-"]);
     for (k, v) in fields {
         c.args(["--form-string", &format!("{k}={v}")]);
     }
@@ -101,12 +101,30 @@ fn post(cfg: &Config, api: &str, fields: &[(&str, &str)], file: Option<&Path>) -
     }
     let mut p = c.arg(api).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let wrote = p.stdin.take().unwrap().write_all(format!("form-string = \"userhash={key}\"\n").as_bytes());
+    // « -# » redessine sa barre sur la même ligne : des morceaux séparés par \r, finis par « 45.9% », puis l'erreur s'il y en a une.
+    let (mut err, mut last, mut part) = (String::new(), 0, vec![]);
+    let mut bar = std::io::BufReader::new(p.stderr.take().unwrap());
+    while bar.read_until(b'\r', &mut part).is_ok_and(|n| n > 0) {
+        let text = String::from_utf8_lossy(&part).into_owned();
+        if let Some(pct) = percent(&text).filter(|&p| p > last) {
+            last = pct;
+            progress(pct);
+        } else if let Some(i) = text.find("curl: ") {
+            err = text[i..].to_string();
+        }
+        part.clear();
+    }
     let out = p.wait_with_output().map_err(|e| e.to_string())?;
     wrote.map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(format!("Catbox injoignable : {}", short(&String::from_utf8_lossy(&out.stderr))));
+        return Err(format!("Catbox injoignable : {}", short(&err)));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn percent(bar: &str) -> Option<u32> {
+    let n = bar.trim().strip_suffix('%')?;
+    n.rsplit(['#', ' ']).next()?.parse::<f64>().ok().map(|p| p as u32)
 }
 
 /// Une page d'erreur entière ne tient pas dans un message.
@@ -137,6 +155,13 @@ mod tests {
         (api, t)
     }
 
+    #[test]
+    fn curl_bar() {
+        assert_eq!(percent("#####      45.9%\r"), Some(45));
+        assert_eq!(percent("######### 100.0%\r"), Some(100));
+        assert_eq!(percent("#=#=#      \r"), None);
+    }
+
     /// Demande ffmpeg : cargo test link_roundtrip -- --ignored
     #[test]
     #[ignore]
@@ -150,19 +175,21 @@ mod tests {
 
         // Refusé : rien n'est retenu.
         let (api, t) = server("Non");
-        assert!(publish(&cfg, &clip, &api).unwrap_err().contains("Non"));
+        assert!(publish(&cfg, &clip, &api, &|_| ()).unwrap_err().contains("Non"));
         t.join().unwrap();
         assert!(read_meta(&clip).link.is_empty());
 
         let (api, t) = server("https://files.catbox.moe/abc.mp4");
-        assert_eq!(publish(&cfg, &clip, &api).unwrap(), "https://files.catbox.moe/abc.mp4");
+        let seen = std::cell::Cell::new(0);
+        assert_eq!(publish(&cfg, &clip, &api, &|p| seen.set(p)).unwrap(), "https://files.catbox.moe/abc.mp4");
+        assert_eq!(seen.get(), 100);
         let got = t.join().unwrap();
         let has = |s: &str| got.windows(s.len()).any(|w| w == s.as_bytes());
         assert!(has("name=\"userhash\"") && has("abc123") && has("filename=\"clip.mp4\""));
         assert!(!has("Mon clip") && !has("secret"), "ni nom ni titre du clip");
         assert_eq!(got.windows(4).filter(|w| w == b"trak").count(), 2, "image et mélange, sans les pistes à part");
         // Déjà en ligne : même lien, sans rien envoyer.
-        assert!(publish(&cfg, &clip, "http://127.0.0.1:1/").is_ok());
+        assert!(publish(&cfg, &clip, "http://127.0.0.1:1/", &|_| ()).is_ok());
 
         let (api, t) = server("Files successfully deleted.");
         delete(&cfg, "https://files.catbox.moe/abc.mp4", &api).unwrap();
@@ -170,7 +197,8 @@ mod tests {
         assert!(got.contains("deletefiles") && got.contains("abc.mp4"));
 
         let no_key = Config { catbox_key: String::new(), ..cfg.clone() };
-        assert!(post(&no_key, &api, &[], None).unwrap_err().contains("Clé"));
+        assert!(post(&no_key, &api, &[], None, &|_| ()).unwrap_err().contains("Clé"));
+        assert!(post(&cfg, "http://127.0.0.1:1/", &[], None, &|_| ()).unwrap_err().contains("connect"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

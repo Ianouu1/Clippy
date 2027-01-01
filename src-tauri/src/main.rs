@@ -97,9 +97,9 @@ async fn share_discord(sh: Sh<'_>, path: PathBuf) -> Result<(), String> {
 
 /// Met le clip en ligne (ou reprend son lien) et copie l'adresse.
 #[tauri::command]
-async fn share_link(sh: Sh<'_>, path: PathBuf) -> Result<String, String> {
+async fn share_link(app: AppHandle, sh: Sh<'_>, path: PathBuf) -> Result<String, String> {
     let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
-    tauri::async_runtime::spawn_blocking(move || link::share(&cfg, &path)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || link::share(&cfg, &path, &|p| drop(app.emit_to("main", "link-progress", (&path, p))))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

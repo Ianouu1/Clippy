@@ -127,11 +127,16 @@ const heaviest = list => Math.max(1, ...list.map(m => m.size));
 const meta = (m, sub, max) => `<div class="meta"><div class="name" title="${esc(m.name)}">${esc(m.name)}</div><b class="size">${bigSize(m.size)}</b>
 <div class="sub">${sub}</div><span class="weight"><i style="width:${m.size / max * 100}%"></i></span></div>`;
 
+// Clips en cours de mise en ligne : chemin → pourcentage. Dans la carte, pour survivre à une liste redessinée.
+const UP = new Map();
+const upNote = p => `<span class="note up"><b>Mise en ligne… ${p} %</b><i style="width:${p}%"></i></span>`;
+
 const card = (m, i, max) => `<article class="card${m.recording ? ' live' : ''}${m.favorite ? ' fav' : ''}${S.sel.has(m.path) ? ' picked' : ''}" data-i="${i}">
 <div class="thumb">${m.thumb ? `<img src="${esc(convertFileSrc(m.thumb))}" loading="lazy" decoding="async" alt="">` : '<i class="ph">&#xE714;</i>'}
 <span class="badge dur"${m.no_room ? ' title="Pas assez de place pour réparer la fin coupée : nouvel essai au prochain démarrage de Clippy"' : ''}>${m.recording ? '● REC' : m.no_room ? 'À réparer' : m.duration ? fmtDur(m.duration) : ''}</span>
 ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
-${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
+${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}
+${m.link ? '<span class="badge online" title="Visible par toute personne qui a le lien">En ligne</span>' : ''}${UP.has(m.path) ? upNote(UP.get(m.path)) : ''}</div>
 ${meta(m, (m.game && !m.name.startsWith(m.game) ? esc(m.game) + ' · ' : '') + fmtDate(m.modified), max)}
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
 <div class="acts">${S.list === 'clips' ? `<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button><button class="txt" data-act="link" title="${m.link ? 'Copier le lien' : 'Mettre en ligne sur Catbox et copier le lien'}">Lien</button>` : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
@@ -378,18 +383,37 @@ async function linkCard(el, m) {
     F.elements.catboxKey.focus();
     return toast('Il manque la clé Catbox', true);
   }
-  const url = await cardNote(el, m.link ? 'Copie du lien…' : 'Mise en ligne…', 'Lien copié', () => call('share_link', { path: m.path }));
-  if (url) loadLink(m.path, url);
+  if (m.link) return cardNote(el, 'Copie du lien…', 'Lien copié', () => call('share_link', { path: m.path }));
+  if (UP.has(m.path)) return;
+  linkProgress(m.path, 0);
+  const url = await call('share_link', { path: m.path });
+  UP.delete(m.path);
+  cardOf(m.path)?.querySelector('.note.up')?.remove();
+  if (!url) return;
+  setLink(m.path, url);
+  toast(`Lien copié : ${m.name}`);
+}
+// Carte affichée de ce clip, s'il y en a une (autre page, filtre, liste redessinée pendant l'envoi).
+const cardOf = path => S.list === 'clips' && [...grid.querySelectorAll('.card')].find(el => S.clips[el.dataset.i]?.path === path) || null;
+function linkProgress(path, p) {
+  UP.set(path, p);
+  const th = cardOf(path)?.querySelector('.thumb');
+  th?.querySelector('.note')?.remove();
+  th?.insertAdjacentHTML('beforeend', upNote(p));
 }
 async function unlink(m) {
   if (!await ask(`Retirer « ${m.name} » d'Internet ? Son lien ne marchera plus.`, 'Retirer')) return;
   toast('Retrait en cours…');
   if (await call('unshare_link', { path: m.path }) === undefined) return;
-  loadLink(m.path, '');
+  setLink(m.path, '');
   toast('Retiré d\'Internet');
 }
-// La liste a pu être rechargée pendant l'envoi : on retrouve le clip par son chemin.
-const loadLink = (path, link) => { const m = S.clips.find(c => c.path === path); if (m) m.link = link; };
+function setLink(path, link) {
+  const m = S.clips.find(c => c.path === path);
+  if (!m) return;
+  m.link = link;
+  if (S.list === 'clips') renderList();
+}
 
 /* Aperçu au survol d'un clip : la vidéo joue en silence dans la vignette, avec sa progression. */
 let pv = null, pvTimer = 0;
@@ -1664,6 +1688,7 @@ showSec('s-rec');
     showTaken(e.payload);
     if (e.payload.length) toast(`Raccourci déjà pris : ${e.payload.join(', ')}`, true);
   });
+  listen('link-progress', ({ payload: [path, p] }) => { if (UP.has(path)) linkProgress(path, p); });
   listen('export-progress', e => { if (E.exp != null) drawExp(e.payload); });
   // « Ouvrir » sur le bandeau « Clip prêt » : le clip s'ouvre dans l'éditeur.
   const openAsked = async () => {
