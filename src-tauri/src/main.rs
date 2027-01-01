@@ -5,6 +5,7 @@ mod auto;
 mod config;
 mod covers;
 mod gta;
+mod link;
 mod media;
 mod menu;
 mod overlay;
@@ -92,6 +93,19 @@ fn record_source(app: AppHandle, sh: Sh, kind: String, id: i64) -> Result<Status
 async fn share_discord(sh: Sh<'_>, path: PathBuf) -> Result<(), String> {
     let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
     tauri::async_runtime::spawn_blocking(move || media::share_discord(&cfg, &path)).await.map_err(|e| e.to_string())?
+}
+
+/// Met le clip en ligne (ou reprend son lien) et copie l'adresse.
+#[tauri::command]
+async fn share_link(sh: Sh<'_>, path: PathBuf) -> Result<String, String> {
+    let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
+    tauri::async_runtime::spawn_blocking(move || link::share(&cfg, &path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn unshare_link(sh: Sh<'_>, path: PathBuf) -> Result<(), String> {
+    let (path, cfg) = (owned(&sh, &path)?, sh.cfg());
+    tauri::async_runtime::spawn_blocking(move || link::unshare(&cfg, &path)).await.map_err(|e| e.to_string())?
 }
 
 /// Retour affiché par les boutons du bandeau « Clip prêt ».
@@ -531,7 +545,7 @@ fn main() {
         }))
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
-            list_media, status, toggle_recording, dismiss_pause, share_discord, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, default_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, menu::menu_backdrop, set_markers, set_favorite, audio_tracks, clean_track, snapshot, waveform, update
+            list_media, status, toggle_recording, dismiss_pause, share_discord, share_link, unshare_link, track_waves, replace_clip, covered, list_sources, record_source, source_thumb, export_clip, cancel_export, delete_media, restore_media, purge_media, overlay_note, open_clip, take_open, rename_media, reveal, get_config, default_config, set_config, list_mics, taken_keys, test_sound, menu::menu_action, menu::menu_backdrop, set_markers, set_favorite, audio_tracks, clean_track, snapshot, waveform, update
         ])
         .setup(move |app| {
             let h = app.handle().clone();

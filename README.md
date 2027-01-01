@@ -83,6 +83,10 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   copié dans le presse-papiers : Ctrl+V dans Discord, sans ajouter de clip à la liste ; aussi en un clic sur
   n'importe quel clip, qui est envoyé tel quel s'il passe déjà) et **GIF** (copié aussi). Sur un clip, « Découper »
   remplace le clip par la sélection (même nom, favori et repères gardés ; l'original va dans Supprimés récemment).
+- **Lien** (sur chaque clip) : met le clip en ligne sur [catbox.moe](https://catbox.moe) et copie son adresse. L'image n'est pas réencodée ; seul le
+  mélange audio part, sans les pistes à part ni le nom du clip. 200 Mo au maximum. Toute personne qui a le lien peut voir le clip. « ⋯ » →
+  Retirer d'Internet l'efface de Catbox ; supprimer le clip dans Clippy ne le retire pas. Il faut un compte Catbox (gratuit) et
+  son « userhash » dans Réglages → Système → Clé Catbox, gardé en clair dans `config.json`.
 - **Supprimés récemment** (en haut des listes) : ce qu'on supprime dans Clippy y reste 30 jours
   (dossier `Supprimés`, pas la corbeille Windows), avec Restaurer et Supprimer définitivement (confirmé).
 - **Ménage** : sessions effacées après 14 jours et au-delà de 150 Go (d'abord les sessions de Supprimés récemment,

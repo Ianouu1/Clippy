@@ -32,9 +32,9 @@ window.__TAURI__ = {
     invoke: async (cmd, args) => ({
       list_media: { clips, sessions, trash, covers: { vodka: 'jaquette.jpg', Roblox: 'Roblox.ico', Discord: 'Discord.ico', Claude: 'Claude.ico', Explorateur: 'Explorateur.ico' } },
       status: { recording: MODE !== 'idle', game: 'vodka', since: now - 754, manual: false, paused: null },
-      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', shotHotkey: 'Alt+F7', autoClips: true, gameEvents: true, cleanMic: true, menuHotkey: 'F7', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', clipPreroll: 10 },
+      get_config: { markerHotkey: 'F8', clipHotkey: 'Alt+F8', recordHotkey: 'Alt+F9', clipEndHotkey: '', shotHotkey: 'Alt+F7', autoClips: true, gameEvents: true, cleanMic: true, menuHotkey: 'F7', clipMode: 'last', clipBefore: 30, clipAfter: 5, fps: 60, quality: 34, mic: '', whitelist: [], blacklist: [], videosDir: 'C:/Videos/Clippy', maxStorageGb: 150, sessionMaxDays: 14, clipMaxDays: 0, autostart: true, sounds: true, soundVolume: 50, overlay: true, encoder: 'av1_nvenc', ffmpeg: 'ffmpeg', catboxKey: 'abc', clipPreroll: 10 },
       list_mics: [],
-      share_discord: null,
+      share_discord: null, share_link: 'https://files.catbox.moe/abc.mp4', unshare_link: null,
       audio_tracks: [],
       track_waves: [[], ...[1, 2, 3, 4].map(k => Array.from({ length: 43540 }, (_, i) => Math.max(0, Math.min(255, 90 + 60 * Math.sin(i / (300 * k)) + 50 * Math.random())) | 0))],
       // Forme d'onde factice : bruit de fond, quelques pics.
@@ -80,3 +80,7 @@ if (MODE0 === 'pistes' || MODE0 === 'pistes2') { localStorage.split = MODE0 === 
 // Le retour depuis une session montre la grille.
 if (MODE0 === 'session-retour') later(() => { go('sessions'); later(() => document.getElementById('ed-back').click(), 300); });
 if (MODE0 === 'sel-bas') later(() => { document.querySelectorAll('.pick')[1].click(); document.querySelectorAll('.pick')[3].click(); document.getElementById('list').scrollTop = 1e6; });
+// Bouton Lien : envoi fini sur la 1re carte ; systeme = onglet Système ; lien-menu = menu d'un clip en ligne.
+if (MODE0 === 'lien') later(() => document.querySelector('[data-act=link]').click());
+if (MODE0 === 'lien-menu') later(() => { clips[0].link = 'https://files.catbox.moe/abc.mp4'; document.querySelector('[data-act=more]').click(); });
+if (MODE0 === 'systeme') later(() => { go('settings'); later(() => document.querySelector('[data-sec=s-sys]').click()); });

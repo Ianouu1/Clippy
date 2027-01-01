@@ -11,6 +11,14 @@ Note pour la prochaine session Claude. À lire avant toute modification. Le fonc
 - **Compiler, installer, relancer :** `outils/maj.ps1` fait tout (pull GitHub, `cargo tauri build --no-bundle` ~25 s grâce au LTO léger, exe copié dans `dist/` hors git et par-dessus l'installé ; installeur `/S` seulement s'il n'est pas encore installé ; relance de `%LOCALAPPDATA%\Clippy\clippy.exe`, la copie qui tourne au quotidien). Bouton « Mettre à jour » dans Réglages → Système ; Clippy le lance aussi tout seul toutes les 2 min s'il est au repos et que le code local ou GitHub est plus récent que lui (`auto_update` dans `main.rs`, une tentative par version, notée dans `%APPDATA%\Clippy\maj-tentee.txt`). Sur le PC de jeu, le lancer depuis l'app Claude a installé au bon endroit ; sur le portable, passer par `run_in_terminal` (voir ligne suivante).
 - **Après chaque changement : réinstaller ET relancer Clippy**, l'utilisateur le veut systématiquement : `clippy.exe --update` (voir `CLAUDE.md`). Depuis l'app Claude, lancer l'installeur dans le terminal de l'utilisateur (`run_in_terminal`) : un process lancé par Claude voit un `%LOCALAPPDATA%` virtualisé, et l'installation atterrirait dans le dossier privé de l'app Claude au lieu du vrai `%LOCALAPPDATA%\Clippy`.
 
+## Lien public d'un clip (01/01/2027)
+
+- `link.rs` : `share` (copie → envoi → `Meta.link` → presse-papiers) et `unshare`, par le `curl.exe` de Windows vers [l'API de Catbox](https://catbox.moe/tools.php). La clé (`Config.catbox_key`) passe par l'entrée standard de curl, jamais en argument.
+- `media::public_copy` : MP4 sans réencodage, image et piste 0 seulement, métadonnées enlevées. Les pistes Micro et Discord ne doivent jamais partir.
+- Retrait : réussi si Catbox répond « success » ou si l'adresse rend 404 ; sinon le lien est gardé et l'erreur affichée.
+- Sites écartés : YouTube (vidéos d'une appli non validée bloquées en privé), Streamable (réencode, pas d'API d'envoi officielle), Snipp (50 Mo par clip), Cloudflare R2 (plus long à régler).
+- Test : `cargo test link_roundtrip -- --ignored` (faux serveur local, rien ne part en ligne). **Pas testé** : un envoi et un retrait sur le vrai Catbox, la lecture du lien dans Discord.
+
 ## Jaquettes (27/12/2026)
 
 - Idée reprise de [Gammich](https://github.com/klNuno/gammich) (une bibliothèque web, elle n'enregistre rien). `covers.rs` : le nom d'exe retrouve son chemin dans la liste de jeux de Windows (`win::windows_games`) ou dans les bibliothèques Steam (`steam_exe`), le dossier donne le numéro Steam, et l'image vient de `appcache\librarycache` de Steam. Copiée une fois dans `Videos\Clippy\Jaquettes`, où un fichier posé à la main passe avant.

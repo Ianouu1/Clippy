@@ -91,7 +91,7 @@ function grabber(src) {
 async function confirmDelete(list) {
   const k = list.length, size = list.reduce((a, m) => a + m.size, 0);
   const what = k === 1 ? `« ${list[0].name} »` : `${k} éléments (${fmtSize(size)})`;
-  if (!await ask(`Supprimer ${what} ? ${k === 1 ? 'Il ira' : 'Ils iront'} dans Supprimés récemment pendant 30 jours.`)) return false;
+  if (!await ask(`Supprimer ${what} ? ${k === 1 ? 'Il ira' : 'Ils iront'} dans Supprimés récemment pendant 30 jours.${list.some(m => m.link) ? ' Ce qui est en ligne y restera.' : ''}`)) return false;
   const n = list.reduce((a, m) => a + (m.unclipped || 0), 0);
   if (!n) return true;
   const ses = list.filter(m => m.unclipped).length;
@@ -134,7 +134,7 @@ ${m.favorite ? '<span class="badge fav" title="Favori">&#xE735;</span>' : ''}
 ${m.markers?.length ? `<span class="badge marks">${m.markers.length} repère${m.markers.length > 1 ? 's' : ''}</span>` : ''}</div>
 ${meta(m, (m.game && !m.name.startsWith(m.game) ? esc(m.game) + ' · ' : '') + fmtDate(m.modified), max)}
 ${m.recording ? '' : `<button class="pick" data-act="pick" title="Sélectionner" aria-pressed="${S.sel.has(m.path)}"></button>
-<div class="acts">${S.list === 'clips' ? '<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button>' : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
+<div class="acts">${S.list === 'clips' ? `<button class="txt" data-act="discord" title="Copier pour Discord : Ctrl+V dans un salon">Discord</button><button class="txt" data-act="link" title="${m.link ? 'Copier le lien' : 'Mettre en ligne sur Catbox et copier le lien'}">Lien</button>` : ''}<button data-act="fav" title="${m.favorite ? 'Retirer des favoris' : 'Favori : jamais supprimé automatiquement'}">${m.favorite ? '&#xE735;' : '&#xE734;'}</button><button data-act="more" title="Renommer, dossier, supprimer">&#xE712;</button></div>`}
 </article>`;
 
 
@@ -329,6 +329,7 @@ grid.addEventListener('click', async e => {
   else if (act === 'fav') { if (await call('set_favorite', { path: m.path, on: !m.favorite }) !== undefined) loadMedia(); }
   else if (act === 'reveal') call('reveal', { path: m.path });
   else if (act === 'discord') shareCard(el, m);
+  else if (act === 'link') linkCard(el, m);
   else if (act === 'more') cardMenu(e.target.closest('button'), el, m);
   else openEditor(m);
 });
@@ -342,6 +343,7 @@ function cardMenu(at, el, m) {
   menu(at, [
     ['Renommer', () => { stopPreview(); rename(el, m); }],
     ['Ouvrir le dossier', () => call('reveal', { path: m.path })],
+    ...(m.link ? [['Retirer d\'Internet', () => unlink(m)]] : []),
     ['Supprimer', async () => {
       stopPreview(); // libère le fichier
       if (!await confirmDelete([m])) return;
@@ -352,16 +354,42 @@ function cardMenu(at, el, m) {
 
 /* Copier pour Discord depuis la carte : l'état s'affiche sur la vignette, pas dans un coin de l'écran. */
 async function shareCard(el, m) {
-  const th = el.querySelector('.thumb'), note = document.createElement('span');
+  await cardNote(el, 'Préparation pour Discord…', 'Copié · Ctrl+V dans Discord', () => call('share_discord', { path: m.path }));
+}
+async function cardNote(el, doing, done, job) {
+  const note = document.createElement('span');
   note.className = 'note';
-  note.innerHTML = '<b>Préparation pour Discord…</b>';
-  th.append(note);
-  const ok = await call('share_discord', { path: m.path }) !== undefined;
-  if (!ok) return note.remove();
-  note.firstChild.textContent = 'Copié · Ctrl+V dans Discord';
+  note.innerHTML = `<b>${esc(doing)}</b>`;
+  el.querySelector('.thumb').append(note);
+  const res = await job();
+  if (res === undefined) return note.remove();
+  if (!note.isConnected) toast(done); // liste redessinée entre-temps
+  note.firstChild.textContent = done;
   note.classList.add('done');
   setTimeout(() => note.remove(), 2500);
+  return res;
 }
+
+/* Lien public. Sans clé Catbox, on ouvre le réglage à remplir. */
+async function linkCard(el, m) {
+  if (!S.cfg?.catboxKey) {
+    show('settings');
+    showSec('s-sys');
+    F.elements.catboxKey.focus();
+    return toast('Il manque la clé Catbox', true);
+  }
+  const url = await cardNote(el, m.link ? 'Copie du lien…' : 'Mise en ligne…', 'Lien copié', () => call('share_link', { path: m.path }));
+  if (url) loadLink(m.path, url);
+}
+async function unlink(m) {
+  if (!await ask(`Retirer « ${m.name} » d'Internet ? Son lien ne marchera plus.`, 'Retirer')) return;
+  toast('Retrait en cours…');
+  if (await call('unshare_link', { path: m.path }) === undefined) return;
+  loadLink(m.path, '');
+  toast('Retiré d\'Internet');
+}
+// La liste a pu être rechargée pendant l'envoi : on retrouve le clip par son chemin.
+const loadLink = (path, link) => { const m = S.clips.find(c => c.path === path); if (m) m.link = link; };
 
 /* Aperçu au survol d'un clip : la vidéo joue en silence dans la vignette, avec sa progression. */
 let pv = null, pvTimer = 0;

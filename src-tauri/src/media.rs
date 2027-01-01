@@ -42,11 +42,13 @@ pub struct Meta {
     pub restored: u64,
     /// Réparation repoussée au prochain démarrage : pas la place d'une copie entière.
     pub no_room: bool,
+    /// Adresse du clip en ligne (vide = pas en ligne).
+    pub link: String,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { duration: 0.0, markers: vec![], events: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0, no_room: false }
+        Meta { duration: 0.0, markers: vec![], events: vec![], game: String::new(), tracks: vec![], complete: true, favorite: false, clipped: vec![], deleted: 0, from: None, probed: false, restored: 0, no_room: false, link: String::new() }
     }
 }
 
@@ -71,6 +73,7 @@ pub struct Media {
     clipped: Vec<(f64, f64)>,
     from: Option<(u64, f64, f64)>,
     deleted: u64,
+    link: String,
     /// Âge pour le ménage : date de la vidéo ou, si elle est plus récente, de sa restauration.
     #[serde(skip)]
     since: u64,
@@ -395,9 +398,17 @@ fn encode(cfg: &Config, list: &Path, out: &Path, crop: Option<&str>, mode: &str,
 
 /// Met le fichier dans le presse-papiers (comme un Ctrl+C dans l'Explorateur) : il se colle dans Discord.
 pub fn copy_file_to_clipboard(path: &Path) {
+    set_clipboard("-LiteralPath", path.as_os_str());
+}
+
+pub fn copy_text_to_clipboard(text: &str) {
+    set_clipboard("-Value", text.as_ref());
+}
+
+fn set_clipboard(kind: &str, what: &std::ffi::OsStr) {
     let _ = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -LiteralPath $env:CLIPPY_FILE"])
-        .env("CLIPPY_FILE", path)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &format!("Set-Clipboard {kind} $env:CLIPPY_COPY")])
+        .env("CLIPPY_COPY", what)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -405,8 +416,16 @@ pub fn copy_file_to_clipboard(path: &Path) {
         .status();
 }
 
-/// Copies « Discord » : dossier temporaire, vidé de ce qui a plus d'un jour.
-fn share_dir() -> Result<PathBuf, String> {
+/// Copie d'un clip à mettre en ligne : même image, sans réencodage, et le mélange seul. Les pistes à part (micro, Discord)
+/// et les informations du fichier restent sur le PC.
+pub fn public_copy(cfg: &Config, path: &Path, out: &Path) -> Result<(), String> {
+    let mut c = ffmpeg(cfg);
+    c.arg("-i").arg(path).args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart"]).arg(out);
+    run(c)
+}
+
+/// Copies à partager : dossier temporaire, vidé de ce qui a plus d'un jour.
+pub fn share_dir() -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("Clippy Discord");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -790,6 +809,7 @@ fn list_dir(dir: &Path, recording: Option<&Path>) -> Vec<Media> {
                 tracks: meta.tracks,
                 favorite: meta.favorite,
                 deleted: meta.deleted,
+                link: meta.link,
                 recording: recording == Some(path.as_path()),
                 path,
             })

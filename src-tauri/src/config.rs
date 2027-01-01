@@ -44,6 +44,8 @@ pub struct Config {
     pub overlay: bool,
     pub encoder: String,
     pub ffmpeg: String,
+    /// « userhash » du compte catbox.moe, pour les liens des clips.
+    pub catbox_key: String,
 }
 
 impl Config {
@@ -100,6 +102,7 @@ impl Default for Config {
             overlay: true,
             encoder: "av1_nvenc".into(),
             ffmpeg: "ffmpeg".into(),
+            catbox_key: String::new(),
         }
     }
 }
