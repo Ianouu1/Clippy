@@ -780,9 +780,9 @@ fn start(cfg: &Config, fg: &win::Foreground, pid: Option<u32>, window: bool) -> 
         .then(|| format!("gfxcapture=hwnd={}:max_framerate={}:width={sw}:height=1080:resize_mode=scale_aspect", mirror.as_ref().map_or(fg.hwnd, |m| m.hwnd) as usize, cfg.fps))
         .filter(|s| try_ffmpeg(cfg, s, &["-c:v".into(), "wrapped_avframe".into()]).is_ok());
     let big = big && small.is_none();
-    // Fenêtre choisie sous Windows 10 : même copie, à la taille de la fenêtre au départ. Elle la suit partout, même cachée.
+    // Fenêtre choisie sous Windows 10 : même copie, à la taille de son contenu au départ. Elle la suit partout, même cachée.
     let mut copy = None;
-    if let Some(r) = win::frame_bounds(fg.hwnd).filter(|_| window && !win::window_capture_borderless()) {
+    if let Some(r) = win::content_bounds(fg.hwnd).filter(|_| window && !win::window_capture_borderless()) {
         let (w, h) = ((r.right - r.left) & !1, (r.bottom - r.top) & !1);
         mirror = win::Mirror::new(fg.hwnd, w, h, true);
         copy = mirror
@@ -1143,7 +1143,8 @@ mod tests {
         assert!(kills == 2 && (17.0..21.0).contains(&len), "de 0 à 18 s");
     }
 
-    /// Enregistre une fenêtre verte immobile qu'on déplace, cache, agrandit et réduit : le milieu de l'image doit rester vert.
+    /// Enregistre une fenêtre verte immobile qu'on déplace, cache, agrandit et réduit : le milieu de l'image doit rester vert,
+    /// et le haut aussi au départ (pas de barre de titre).
     /// `cargo test follow_window -- --ignored --nocapture` (ouvre deux petites fenêtres ~12 s).
     #[test]
     #[ignore]
@@ -1204,6 +1205,10 @@ mod tests {
         let raw = Command::new(&cfg.ffmpeg).args(["-v", "error", "-i"]).arg(&rec.path).args(["-vf", "fps=4,crop=2:2:iw/2:ih/2,format=rgb24", "-f", "rawvideo", "-"]).output().unwrap().stdout;
         let px: Vec<_> = raw.chunks(12).map(|p| (p[0], p[1], p[2])).collect();
         println!("{} ({} images à 4/s) copie={copied} : {px:?}", rec.path.display(), px.len());
+        let first = Command::new(&cfg.ffmpeg).args(["-v", "error", "-ss", "1", "-i"]).arg(&rec.path).args(["-frames:v", "1", "-vf", "format=rgb24", "-f", "rawvideo", "-"]).output().unwrap().stdout;
+        let bar = first.chunks(3).take(784 * 30).filter(|p| !(p[1] > 200 && p[0] < 60 && p[2] < 60)).count();
+        println!("pixels de barre de titre : {bar}");
+        assert!(!first.is_empty() && bar == 0, "barre de titre filmée");
         assert!(clean, "ffmpeg ne s'est pas arrêté proprement");
         assert!(copied && px.len() >= 32, "vidéo trop courte ou sans copie");
         assert!(px.iter().skip(1).all(|p| p.1 > 200 && p.0 < 60 && p.2 < 60), "la fenêtre a été perdue");

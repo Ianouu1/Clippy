@@ -309,7 +309,7 @@ pub struct Mirror {
 }
 
 impl Mirror {
-    /// `whole` : fenêtre entière (barre de titre comprise), suivie quand sa taille change ; sinon son contenu seul, étiré.
+    /// Contenu de la fenêtre, sans sa barre de titre. `whole` : entier, suivi quand sa taille change ; sinon étiré.
     pub fn new(source: isize, w: i32, h: i32, whole: bool) -> Option<Mirror> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
@@ -342,7 +342,7 @@ impl Drop for Mirror {
     }
 }
 
-/// Montre la partie visible de la fenêtre, entière et centrée dans la copie (bandes noires si sa forme change).
+/// Montre le contenu de la fenêtre, entier et centré dans la copie (bandes noires si sa forme change).
 unsafe fn fit_mirror(thumb: isize, source: isize, w: i32, h: i32, last: &mut Option<RECT>) {
     use windows::Win32::Graphics::Dwm::{DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE};
     use windows::Win32::UI::WindowsAndMessaging::IsIconic;
@@ -351,8 +351,9 @@ unsafe fn fit_mirror(thumb: isize, source: isize, w: i32, h: i32, last: &mut Opt
     if unsafe { IsIconic(win).as_bool() || GetWindowRect(win, &mut r).is_err() } {
         return;
     }
-    let Some(f) = frame_bounds(source) else { return };
-    let (sw, sh) = (f.right - f.left, f.bottom - f.top);
+    let Some(f) = content_bounds(source) else { return };
+    // Au pair, comme la copie : sinon un contenu de 1017 px serait réduit à 1016, donc flou.
+    let (sw, sh) = ((f.right - f.left) & !1, (f.bottom - f.top) & !1);
     let (x, y) = (f.left - r.left, f.top - r.top);
     let src = RECT { left: x, top: y, right: x + sw, bottom: y + sh };
     if sw <= 0 || sh <= 0 || *last == Some(src) {
@@ -419,6 +420,19 @@ pub fn frame_bounds(hwnd: isize) -> Option<RECT> {
     Some(r)
 }
 
+/// Contenu de la fenêtre, sans la barre de titre ni les bords de Windows (la fenêtre si elle n'en a pas, réduite par exemple).
+pub fn content_bounds(hwnd: isize) -> Option<RECT> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    let (h, mut r, mut p) = (HWND(hwnd as *mut _), RECT::default(), POINT::default());
+    let ok = unsafe { GetClientRect(h, &mut r).is_ok() && ClientToScreen(h, &mut p).as_bool() };
+    if !ok || r.right < 16 || r.bottom < 16 {
+        return frame_bounds(hwnd);
+    }
+    Some(RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
+}
+
 /// Fenêtre réduite, ou recouverte même en partie par la fenêtre active. Seule la fenêtre active compte : les
 /// incrustations invisibles (NVIDIA, Discord) couvrent tout l'écran en permanence.
 pub fn covered(hwnd: isize) -> bool {
@@ -449,9 +463,9 @@ pub fn window_shown(hwnd: isize) -> bool {
     unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(HWND(hwnd as *mut _)).as_bool() }
 }
 
-/// La même, relative à son écran, dimensions paires.
+/// Contenu de la fenêtre, relatif à son écran, dimensions paires.
 pub fn window_area_on(hwnd: isize, monitor: RECT) -> Option<(i32, i32, i32, i32)> {
-    let r = frame_bounds(hwnd)?;
+    let r = content_bounds(hwnd)?;
     let (l, t) = (r.left.max(monitor.left), r.top.max(monitor.top));
     let (w, h) = ((r.right.min(monitor.right) - l) & !1, (r.bottom.min(monitor.bottom) - t) & !1);
     (w >= 16 && h >= 16).then_some((l - monitor.left, t - monitor.top, w, h))

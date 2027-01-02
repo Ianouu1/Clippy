@@ -8,7 +8,7 @@ Enregistreur de parties + éditeur de clips pour Windows 10 et 11. Sans pub, san
   (plein écran exclusif ou fenêtré sans bordure) et dont l'exe n'est pas en liste noire (navigateurs,
   lecteurs vidéo, Discord…) est considérée comme un jeu. Un jeu en fenêtre (ex. Roblox) est reconnu par la liste
   de jeux que Windows tient lui-même (mode Jeu), ou par son dossier (Steam, Epic, Riot, GOG, Xbox, Roblox) ; les
-  clients et lanceurs sont écartés, et seule la fenêtre du jeu est filmée, pas le Bureau autour. Aucune base de
+  clients et lanceurs sont écartés, et seul le contenu de la fenêtre est filmé, sans la barre de titre ni le Bureau autour. Aucune base de
   jeux à mettre à jour. Liste blanche pour un jeu qui échapperait à tout ça (jokers acceptés : `*GTAProcess.exe`).
 - **Ou au choix** : la flèche à côté d'« Enregistrer » liste les écrans et les fenêtres ouvertes (même réduites),
   avec un aperçu en direct de chacun.
